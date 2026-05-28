@@ -1,0 +1,8 @@
+{
+  "appid": "ttXXXXXXXX",
+  "projectname": "sudoku",
+  "setting": {
+    "es6": true,
+    "minified": true
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "name": "sudoku-minigame",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "rollup -c",
+    "watch": "rollup -c -w",
+    "generate-puzzles": "node tools/puzzle-generator/generate.js"
+  },
+  "devDependencies": {
+    "@rollup/plugin-json": "^6.1.0",
+    "rollup": "^4.9.0"
+  }
+}
