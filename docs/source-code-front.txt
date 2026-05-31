@@ -1,0 +1,1500 @@
+(function () {
+  'use strict';
+
+  const systemInfo = tt.getSystemInfoSync();
+
+  const DESIGN_WIDTH = 750;
+  const scale = systemInfo.screenWidth / DESIGN_WIDTH;
+
+  const screenWidth = systemInfo.screenWidth;
+  const screenHeight = systemInfo.screenHeight;
+  const dpr = systemInfo.pixelRatio;
+
+  function px(designPx) {
+    return designPx * scale;
+  }
+
+  const boardSize = Math.floor(screenWidth * 0.92);
+  const cellSize = Math.floor(boardSize / 9);
+  const boardActualSize = cellSize * 9;
+  const boardX = Math.floor((screenWidth - boardActualSize) / 2);
+  const boardY = Math.floor(screenHeight * 0.22);
+
+  const keyboardY = boardY + boardActualSize + px(20);
+  const keyboardHeight = screenHeight - keyboardY - px(10);
+
+  var adapter = {
+    screenWidth,
+    screenHeight,
+    dpr,
+    scale,
+    px,
+    boardSize: boardActualSize,
+    cellSize,
+    boardX,
+    boardY,
+    keyboardY,
+    keyboardHeight
+  };
+
+  const GAME = {
+    BEGINNER_MAX_LEVEL: 20,
+    TOTAL_LEVELS: 50,
+    MAX_HINT_BALANCE: 30,
+    DAILY_LOGIN_HINTS: 3,
+    MAX_DAILY_ADS: 5,
+    MAX_DAILY_SHARES: 3,
+    MAX_SKIPPED_LEVELS: 3,
+    INTERSTITIAL_INTERVAL: 3,
+    TOAST_DURATION: 2000,
+    HIGHLIGHT_DURATION: 3000,
+  };
+
+  const AD_UNITS = {
+    rewarded: 'YOUR_REWARDED_AD_UNIT_ID',
+    banner: 'YOUR_BANNER_AD_UNIT_ID',
+    interstitial: 'YOUR_INTERSTITIAL_AD_UNIT_ID',
+  };
+
+  const COLORS = {
+    background: '#F7F8FC',
+    boardBg: '#FFFFFF',
+    gridLine: '#BFC6D2',
+    gridLineBold: '#344861',
+    cellSelected: '#BBDEFB',
+    cellHighlight: '#E3F2FD',
+    cellSameNumber: '#C8E6C9',
+    cellConflict: '#FFCDD2',
+    textFixed: '#344861',
+    textUser: '#1976D2',
+    textError: '#D32F2F',
+    textNote: '#78909C',
+    keyboardKey: '#F0F4FA',
+    keyboardKeyActive: '#BBDEFB',
+    keyboardText: '#344861',
+    toolbarIcon: '#546E7A',
+    toolbarActive: '#1976D2',
+    buttonPrimary: '#1976D2',
+    buttonText: '#FFFFFF',
+    starActive: '#FFC107',
+    starInactive: '#E0E0E0',
+    toastBg: 'rgba(0,0,0,0.7)',
+    toastText: '#FFFFFF',
+    dialogOverlay: 'rgba(0,0,0,0.4)'
+  };
+
+  const FONT = {
+    cellNumber: null,   // 动态计算
+    noteNumber: null,
+    keyboard: null,
+    title: null,
+    body: null
+  };
+
+  function initFontSizes(cellSize, px) {
+    FONT.cellNumber = Math.floor(cellSize * 0.55);
+    FONT.noteNumber = Math.floor(cellSize * 0.32);
+    FONT.keyboard = Math.floor(px(44));
+    FONT.title = Math.floor(px(40));
+    FONT.body = Math.floor(px(28));
+  }
+
+  class SceneManager {
+    constructor() {
+      this.scenes = {};
+      this.currentScene = null;
+      this.ctx = null;
+    }
+
+    init(ctx) {
+      this.ctx = ctx;
+    }
+
+    register(name, scene) {
+      this.scenes[name] = scene;
+      scene.manager = this;
+    }
+
+    switchTo(name, params = {}) {
+      if (this.currentScene) {
+        this.currentScene.onExit();
+      }
+      this.currentScene = this.scenes[name];
+      if (this.currentScene) {
+        this.currentScene.onEnter(params);
+      }
+    }
+
+    current() {
+      return this.currentScene;
+    }
+
+    update() {
+      if (this.currentScene) {
+        this.currentScene.update();
+      }
+    }
+
+    render() {
+      if (this.currentScene) {
+        this.currentScene.render(this.ctx);
+      }
+    }
+
+    onTouchStart(x, y) {
+      if (this.currentScene) {
+        this.currentScene.onTouchStart(x, y);
+      }
+    }
+
+    onTouchEnd(x, y) {
+      if (this.currentScene) {
+        this.currentScene.onTouchEnd(x, y);
+      }
+    }
+  }
+
+  function roundRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  }
+
+  class HomeScene {
+    constructor() {
+      this.manager = null;
+      this.buttons = [];
+    }
+
+    onEnter() {
+      this.buildButtons();
+    }
+
+    onExit() {}
+
+    buildButtons() {
+      const { screenWidth, screenHeight, px } = adapter;
+      const btnW = px(400);
+      const btnH = px(90);
+      const gap = px(30);
+      const startY = screenHeight * 0.45;
+      const x = (screenWidth - btnW) / 2;
+
+      this.buttons = [
+        { text: '开始游戏', x, y: startY, w: btnW, h: btnH, action: 'play' },
+        { text: '关卡选择', x, y: startY + btnH + gap, w: btnW, h: btnH, action: 'levels' },
+        { text: '每日挑战', x, y: startY + (btnH + gap) * 2, w: btnW, h: btnH, action: 'daily', disabled: true },
+      ];
+    }
+
+    update() {}
+
+    render(ctx) {
+      const { screenWidth, screenHeight, px } = adapter;
+
+      ctx.fillStyle = COLORS.background;
+      ctx.fillRect(0, 0, screenWidth, screenHeight);
+
+      ctx.font = `bold ${px(56)}px Arial`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = COLORS.textFixed;
+      ctx.fillText('九宫秘境', screenWidth / 2, screenHeight * 0.2);
+
+      ctx.font = `${px(24)}px Arial`;
+      ctx.fillStyle = COLORS.toolbarIcon;
+      ctx.fillText('经典数独 · 挑战你的逻辑极限', screenWidth / 2, screenHeight * 0.28);
+
+      for (const btn of this.buttons) {
+        const radius = px(12);
+        if (btn.disabled) {
+          ctx.fillStyle = '#E0E0E0';
+        } else {
+          ctx.fillStyle = btn.action === 'play' ? COLORS.buttonPrimary : COLORS.keyboardKey;
+        }
+        roundRect(ctx, btn.x, btn.y, btn.w, btn.h, radius);
+        ctx.fill();
+
+        ctx.font = `bold ${FONT.body}px Arial`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = btn.action === 'play' ? COLORS.buttonText : COLORS.textFixed;
+        if (btn.disabled) ctx.fillStyle = '#9E9E9E';
+        ctx.fillText(btn.text, btn.x + btn.w / 2, btn.y + btn.h / 2);
+
+        if (btn.disabled) {
+          ctx.font = `${px(18)}px Arial`;
+          ctx.fillStyle = '#9E9E9E';
+          ctx.fillText('即将开放', btn.x + btn.w / 2, btn.y + btn.h + px(16));
+        }
+      }
+    }
+
+    onTouchStart() {}
+
+    onTouchEnd(x, y) {
+      for (const btn of this.buttons) {
+        if (btn.disabled) continue;
+        if (x >= btn.x && x <= btn.x + btn.w && y >= btn.y && y <= btn.y + btn.h) {
+          if (btn.action === 'play') {
+            const userData = this.manager.userData;
+            const levelId = userData.data.unlockedLevel;
+            const adNeeded = needsAdForLevel(levelId, userData.data);
+            if (adNeeded) {
+              this.manager.adService.showRewarded().then(() => {
+                if (!userData.data.adUnlockedLevels) userData.data.adUnlockedLevels = [];
+                if (!userData.data.adUnlockedLevels.includes(levelId)) {
+                  userData.data.adUnlockedLevels.push(levelId);
+                }
+                userData.save();
+                this.manager.switchTo('game', { levelId, fromScene: 'home' });
+              }).catch(() => {});
+            } else {
+              this.manager.switchTo('game', { levelId, fromScene: 'home' });
+            }
+          } else if (btn.action === 'levels') {
+            this.manager.switchTo('levelSelect');
+          }
+          return;
+        }
+      }
+    }
+  }
+
+  class LevelSelectScene {
+    constructor() {
+      this.manager = null;
+      this.scrollY = 0;
+      this.touchStartY = 0;
+      this.lastTouchY = 0;
+      this.velocity = 0;
+      this.levels = [];
+      this.maxScroll = 0;
+    }
+
+    onEnter() {
+      this.scrollY = 0;
+      this.velocity = 0;
+      this.buildLevels();
+      const cols = 5;
+      const { px } = adapter;
+      const rows = Math.ceil(this.levels.length / cols);
+      const cellH = px(120);
+      const gap = px(16);
+      this.maxScroll = Math.max(0, rows * (cellH + gap) - (adapter.screenHeight - px(250)));
+    }
+
+    onExit() {}
+
+    buildLevels() {
+      const userData = this.manager.userData.data;
+      this.levels = [];
+
+      for (let i = 1; i <= GAME.TOTAL_LEVELS; i++) {
+        const completed = userData.completedLevels[String(i)];
+        const unlocked = i <= 5 || i <= userData.unlockedLevel ||
+          (userData.adUnlockedLevels && userData.adUnlockedLevels.includes(i));
+        const skipped = userData.skippedLevels.includes(i);
+
+        this.levels.push({
+          id: i,
+          unlocked,
+          skipped,
+          stars: completed ? completed.stars : 0,
+          difficulty: i <= GAME.BEGINNER_MAX_LEVEL ? 'beginner' : 'easy'
+        });
+      }
+    }
+
+    update() {
+      if (Math.abs(this.velocity) > 0.5) {
+        this.scrollY += this.velocity;
+        this.velocity *= 0.92;
+        this.scrollY = Math.max(0, Math.min(this.maxScroll, this.scrollY));
+      } else {
+        this.velocity = 0;
+      }
+    }
+
+    render(ctx) {
+      const { screenWidth, screenHeight, px } = adapter;
+
+      ctx.fillStyle = COLORS.background;
+      ctx.fillRect(0, 0, screenWidth, screenHeight);
+
+      const headerBottom = px(230);
+
+      // Grid
+      const cols = 5;
+      const cellW = px(110);
+      const cellH = px(120);
+      const gap = px(16);
+      const totalW = cols * cellW + (cols - 1) * gap;
+      const startX = (screenWidth - totalW) / 2;
+      const startY = px(250) - this.scrollY;
+
+      for (let i = 0; i < this.levels.length; i++) {
+        const level = this.levels[i];
+        const row = Math.floor(i / cols);
+        const col = i % cols;
+        const x = startX + col * (cellW + gap);
+        const y = startY + row * (cellH + gap);
+
+        if (y + cellH < headerBottom || y > screenHeight) continue;
+
+        // Cell background
+        if (!level.unlocked) {
+          ctx.fillStyle = '#E8E8E8';
+        } else if (level.stars > 0) {
+          ctx.fillStyle = '#E8F5E9';
+        } else if (level.skipped) {
+          ctx.fillStyle = '#FFF3E0';
+        } else {
+          ctx.fillStyle = '#FFFFFF';
+        }
+        roundRect(ctx, x, y, cellW, cellH, px(8));
+        ctx.fill();
+        ctx.strokeStyle = COLORS.gridLine;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        // Level number
+        ctx.font = `bold ${px(28)}px Arial`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = level.unlocked ? COLORS.textFixed : '#BDBDBD';
+        ctx.fillText(String(level.id), x + cellW / 2, y + cellH * 0.4);
+
+        // Stars
+        if (level.stars > 0) {
+          ctx.font = `${px(16)}px Arial`;
+          for (let s = 0; s < 3; s++) {
+            ctx.fillStyle = s < level.stars ? COLORS.starActive : COLORS.starInactive;
+            ctx.fillText('★', x + cellW * 0.3 + s * px(18), y + cellH * 0.75);
+          }
+        } else if (!level.unlocked) {
+          ctx.font = `${px(20)}px Arial`;
+          ctx.fillStyle = '#BDBDBD';
+          ctx.fillText('🔒', x + cellW / 2, y + cellH * 0.75);
+        }
+      }
+
+      // Header overlay (covers scrolled content)
+      ctx.fillStyle = COLORS.background;
+      ctx.fillRect(0, 0, screenWidth, headerBottom);
+
+      ctx.font = `bold ${px(36)}px Arial`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = COLORS.textFixed;
+      ctx.fillText('关卡选择', screenWidth / 2, px(190));
+
+      // Back button
+      const backBtnX = px(16);
+      const backBtnY = px(166);
+      const backBtnW = px(120);
+      const backBtnH = px(56);
+      ctx.fillStyle = COLORS.keyboardKey;
+      roundRect(ctx, backBtnX, backBtnY, backBtnW, backBtnH, px(28));
+      ctx.fill();
+      ctx.font = `bold ${px(24)}px Arial`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = COLORS.textFixed;
+      ctx.fillText('← 返回', backBtnX + backBtnW / 2, backBtnY + backBtnH / 2);
+    }
+
+    onTouchStart(x, y) {
+      this.touchStartY = y;
+      this.lastTouchY = y;
+      this.velocity = 0;
+    }
+
+    onTouchEnd(x, y) {
+      const { px } = adapter;
+      const dy = y - this.touchStartY;
+
+      // Scroll with velocity
+      if (Math.abs(dy) > 10) {
+        this.velocity = -(y - this.lastTouchY) * 2;
+        this.scrollY = Math.max(0, Math.min(this.maxScroll, this.scrollY - dy));
+        return;
+      }
+
+      // Back button
+      if (x >= px(16) && x <= px(136) && y >= px(166) && y <= px(222)) {
+        this.manager.switchTo('home');
+        return;
+      }
+
+      // Level tap
+      const cols = 5;
+      const cellW = px(110);
+      const cellH = px(120);
+      const gap = px(16);
+      const { screenWidth } = adapter;
+      const totalW = cols * cellW + (cols - 1) * gap;
+      const startX = (screenWidth - totalW) / 2;
+      const startY = px(250) - this.scrollY;
+
+      for (let i = 0; i < this.levels.length; i++) {
+        const level = this.levels[i];
+        const row = Math.floor(i / cols);
+        const col = i % cols;
+        const lx = startX + col * (cellW + gap);
+        const ly = startY + row * (cellH + gap);
+
+        if (x >= lx && x <= lx + cellW && y >= ly && y <= ly + cellH) {
+          const levelId = level.id;
+          const adNeeded = needsAdForLevel(levelId, this.manager.userData.data);
+          if (adNeeded) {
+            this.manager.adService.showRewarded().then(() => {
+              const ud = this.manager.userData.data;
+              if (!ud.adUnlockedLevels) ud.adUnlockedLevels = [];
+              if (!ud.adUnlockedLevels.includes(levelId)) {
+                ud.adUnlockedLevels.push(levelId);
+              }
+              this.manager.userData.save();
+              this.manager.switchTo('game', { levelId, fromScene: 'levelSelect' });
+            }).catch(() => {});
+          } else {
+            this.manager.switchTo('game', { levelId, fromScene: 'levelSelect' });
+          }
+          return;
+        }
+      }
+    }
+  }
+
+  class Board {
+    constructor(puzzleStr, solutionStr) {
+      this.puzzle = puzzleStr.split('').map(Number);
+      this.solution = solutionStr.split('').map(Number);
+      this.cells = [...this.puzzle];
+      this.notes = {};
+    }
+
+    isFixed(row, col) {
+      return this.puzzle[row * 9 + col] !== 0;
+    }
+
+    getCell(row, col) {
+      return this.cells[row * 9 + col];
+    }
+
+    setCell(row, col, value) {
+      if (this.isFixed(row, col)) return false;
+      const idx = row * 9 + col;
+      const prev = this.cells[idx];
+      this.cells[idx] = value;
+      if (value !== 0) {
+        delete this.notes[`${row},${col}`];
+      }
+      return { row, col, value, prev };
+    }
+
+    clearCell(row, col) {
+      return this.setCell(row, col, 0);
+    }
+
+    getNotes(row, col) {
+      return this.notes[`${row},${col}`] || [];
+    }
+
+    setNotes(row, col, nums) {
+      const key = `${row},${col}`;
+      const prev = this.notes[key] ? [...this.notes[key]] : [];
+      if (nums.length === 0) {
+        delete this.notes[key];
+      } else {
+        this.notes[key] = [...nums];
+      }
+      return { row, col, added: nums.filter(n => !prev.includes(n)), removed: prev.filter(n => !nums.includes(n)) };
+    }
+
+    toggleNote(row, col, num) {
+      if (this.isFixed(row, col)) return null;
+      if (this.cells[row * 9 + col] !== 0) return null;
+
+      const key = `${row},${col}`;
+      const current = this.notes[key] || [];
+      let added = [], removed = [];
+
+      if (current.includes(num)) {
+        this.notes[key] = current.filter(n => n !== num);
+        removed = [num];
+        if (this.notes[key].length === 0) delete this.notes[key];
+      } else {
+        this.notes[key] = [...current, num].sort();
+        added = [num];
+      }
+
+      return { type: 'note', row, col, added, removed };
+    }
+
+    isComplete() {
+      for (let i = 0; i < 81; i++) {
+        if (this.cells[i] === 0) return false;
+      }
+      return true;
+    }
+
+    isCorrect() {
+      for (let i = 0; i < 81; i++) {
+        if (this.cells[i] !== this.solution[i]) return false;
+      }
+      return true;
+    }
+
+    getCorrectValue(row, col) {
+      return this.solution[row * 9 + col];
+    }
+
+    serialize() {
+      return {
+        board: this.cells.join(''),
+        notes: { ...this.notes }
+      };
+    }
+
+    restore(data) {
+      this.cells = data.board.split('').map(Number);
+      this.notes = data.notes || {};
+    }
+  }
+
+  class Validator {
+    getConflicts(cells) {
+      const conflicts = new Set();
+
+      for (let r = 0; r < 9; r++) {
+        this.checkGroup(cells, this.getRowIndices(r), conflicts);
+      }
+      for (let c = 0; c < 9; c++) {
+        this.checkGroup(cells, this.getColIndices(c), conflicts);
+      }
+      for (let b = 0; b < 9; b++) {
+        this.checkGroup(cells, this.getBoxIndices(b), conflicts);
+      }
+
+      return conflicts;
+    }
+
+    checkGroup(cells, indices, conflicts) {
+      const seen = {};
+      for (const idx of indices) {
+        const val = cells[idx];
+        if (val === 0) continue;
+        if (seen[val] !== undefined) {
+          const r1 = Math.floor(seen[val] / 9);
+          const c1 = seen[val] % 9;
+          const r2 = Math.floor(idx / 9);
+          const c2 = idx % 9;
+          conflicts.add(`${r1},${c1}`);
+          conflicts.add(`${r2},${c2}`);
+        } else {
+          seen[val] = idx;
+        }
+      }
+    }
+
+    getRowIndices(row) {
+      return Array.from({ length: 9 }, (_, c) => row * 9 + c);
+    }
+
+    getColIndices(col) {
+      return Array.from({ length: 9 }, (_, r) => r * 9 + col);
+    }
+
+    getBoxIndices(box) {
+      const startRow = Math.floor(box / 3) * 3;
+      const startCol = (box % 3) * 3;
+      const indices = [];
+      for (let r = startRow; r < startRow + 3; r++) {
+        for (let c = startCol; c < startCol + 3; c++) {
+          indices.push(r * 9 + c);
+        }
+      }
+      return indices;
+    }
+
+    validate(cells, row, col, num) {
+      for (let i = 0; i < 9; i++) {
+        if (i !== col && cells[row * 9 + i] === num) return false;
+        if (i !== row && cells[i * 9 + col] === num) return false;
+      }
+      const boxRow = Math.floor(row / 3) * 3;
+      const boxCol = Math.floor(col / 3) * 3;
+      for (let r = boxRow; r < boxRow + 3; r++) {
+        for (let c = boxCol; c < boxCol + 3; c++) {
+          if (r === row && c === col) continue;
+          if (cells[r * 9 + c] === num) return false;
+        }
+      }
+      return true;
+    }
+  }
+
+  class Timer {
+    constructor(initialSeconds = 0) {
+      this.elapsed = initialSeconds;
+      this.running = false;
+      this.lastTick = 0;
+    }
+
+    start() {
+      if (this.running) return;
+      this.running = true;
+      this.lastTick = Date.now();
+    }
+
+    pause() {
+      if (!this.running) return;
+      this.running = false;
+      this.elapsed += Math.floor((Date.now() - this.lastTick) / 1000);
+    }
+
+    resume() {
+      this.start();
+    }
+
+    getSeconds() {
+      if (this.running) {
+        return this.elapsed + Math.floor((Date.now() - this.lastTick) / 1000);
+      }
+      return this.elapsed;
+    }
+
+    reset() {
+      this.elapsed = 0;
+      this.running = false;
+      this.lastTick = 0;
+    }
+
+    setElapsed(seconds) {
+      this.elapsed = seconds;
+    }
+  }
+
+  class HintSystem {
+    constructor(board, userData) {
+      this.board = board;
+      this.userData = userData;
+      this.highlightsUsed = 0;
+      this.errChecksUsed = 0;
+      this.hintsUsed = 0;
+      this.maxHighlights = 2;
+      this.maxErrChecks = 3;
+    }
+
+    revealCell(row, col) {
+      if (this.board.isFixed(row, col)) return null;
+      if (this.board.getCell(row, col) === this.board.getCorrectValue(row, col)) return null;
+      if (this.userData.hintBalance <= 0) return { error: 'no_hints' };
+
+      this.userData.hintBalance--;
+      this.hintsUsed++;
+      const value = this.board.getCorrectValue(row, col);
+      return { value, row, col };
+    }
+
+    highlightSolvable() {
+      if (this.highlightsUsed >= this.maxHighlights) return { error: 'limit_reached' };
+
+      this.highlightsUsed++;
+      const solvable = [];
+
+      for (let r = 0; r < 9; r++) {
+        for (let c = 0; c < 9; c++) {
+          if (this.board.isFixed(r, c)) continue;
+          if (this.board.getCell(r, c) !== 0) continue;
+          if (this.canDetermine(r, c)) {
+            solvable.push([r, c]);
+          }
+        }
+      }
+
+      return { cells: solvable };
+    }
+
+    checkErrors() {
+      if (this.errChecksUsed >= this.maxErrChecks) return { error: 'limit_reached' };
+
+      this.errChecksUsed++;
+      const errors = [];
+
+      for (let r = 0; r < 9; r++) {
+        for (let c = 0; c < 9; c++) {
+          if (this.board.isFixed(r, c)) continue;
+          const val = this.board.getCell(r, c);
+          if (val !== 0 && val !== this.board.getCorrectValue(r, c)) {
+            errors.push([r, c]);
+          }
+        }
+      }
+
+      return { cells: errors };
+    }
+
+    canDetermine(row, col) {
+      const used = new Set();
+
+      for (let i = 0; i < 9; i++) {
+        const v = this.board.getCell(row, i);
+        if (v !== 0) used.add(v);
+        const v2 = this.board.getCell(i, col);
+        if (v2 !== 0) used.add(v2);
+      }
+
+      const boxRow = Math.floor(row / 3) * 3;
+      const boxCol = Math.floor(col / 3) * 3;
+      for (let r = boxRow; r < boxRow + 3; r++) {
+        for (let c = boxCol; c < boxCol + 3; c++) {
+          const v = this.board.getCell(r, c);
+          if (v !== 0) used.add(v);
+        }
+      }
+
+      let candidates = 0;
+      for (let n = 1; n <= 9; n++) {
+        if (!used.has(n)) candidates++;
+      }
+      return candidates === 1;
+    }
+
+    serialize() {
+      return {
+        highlightsUsed: this.highlightsUsed,
+        errChecksUsed: this.errChecksUsed,
+        hintsUsed: this.hintsUsed
+      };
+    }
+
+    restore(data) {
+      this.highlightsUsed = data.highlightsUsed || 0;
+      this.errChecksUsed = data.errChecksUsed || 0;
+      this.hintsUsed = data.hintsUsed || 0;
+    }
+  }
+
+  class HistoryStack {
+    constructor(maxSize = 50) {
+      this.stack = [];
+      this.index = -1;
+      this.maxSize = maxSize;
+    }
+
+    push(action) {
+      this.stack = this.stack.slice(0, this.index + 1);
+      this.stack.push(action);
+      if (this.stack.length > this.maxSize) this.stack.shift();
+      this.index = this.stack.length - 1;
+    }
+
+    undo() {
+      if (this.index < 0) return null;
+      return this.stack[this.index--];
+    }
+
+    redo() {
+      if (this.index >= this.stack.length - 1) return null;
+      return this.stack[++this.index];
+    }
+
+    canUndo() { return this.index >= 0; }
+    canRedo() { return this.index < this.stack.length - 1; }
+
+    clear() {
+      this.stack = [];
+      this.index = -1;
+    }
+
+    serialize() {
+      return { stack: this.stack, index: this.index };
+    }
+
+    restore(data) {
+      this.stack = data.stack || [];
+      this.index = data.index !== undefined ? data.index : -1;
+    }
+  }
+
+  class StarRating {
+    static calculate(elapsed, baseTime, hintsUsed) {
+      if (hintsUsed === 0 && elapsed < baseTime) return 3;
+      if (hintsUsed <= 2 && elapsed < baseTime * 2) return 2;
+      return 1;
+    }
+  }
+
+  class BoardRenderer {
+    constructor(ctx) {
+      this.ctx = ctx;
+    }
+
+    drawBackground() {
+      const ctx = this.ctx;
+      ctx.fillStyle = COLORS.background;
+      ctx.fillRect(0, 0, adapter.screenWidth, adapter.screenHeight);
+
+      ctx.fillStyle = COLORS.boardBg;
+      ctx.fillRect(adapter.boardX, adapter.boardY, adapter.boardSize, adapter.boardSize);
+    }
+
+    drawGrid() {
+      const ctx = this.ctx;
+      const { boardX, boardY, cellSize, boardSize } = adapter;
+
+      ctx.strokeStyle = COLORS.gridLine;
+      ctx.lineWidth = 1;
+      for (let i = 0; i <= 9; i++) {
+        if (i % 3 === 0) continue;
+        const x = boardX + i * cellSize;
+        ctx.beginPath();
+        ctx.moveTo(x, boardY);
+        ctx.lineTo(x, boardY + boardSize);
+        ctx.stroke();
+
+        const y = boardY + i * cellSize;
+        ctx.beginPath();
+        ctx.moveTo(boardX, y);
+        ctx.lineTo(boardX + boardSize, y);
+        ctx.stroke();
+      }
+
+      ctx.strokeStyle = COLORS.gridLineBold;
+      ctx.lineWidth = 2;
+      for (let i = 0; i <= 3; i++) {
+        const x = boardX + i * 3 * cellSize;
+        ctx.beginPath();
+        ctx.moveTo(x, boardY);
+        ctx.lineTo(x, boardY + boardSize);
+        ctx.stroke();
+
+        const y = boardY + i * 3 * cellSize;
+        ctx.beginPath();
+        ctx.moveTo(boardX, y);
+        ctx.lineTo(boardX + boardSize, y);
+        ctx.stroke();
+      }
+    }
+
+    drawFixedNumbers(puzzle) {
+      const ctx = this.ctx;
+      const { boardX, boardY, cellSize } = adapter;
+
+      ctx.font = `bold ${FONT.cellNumber}px Arial`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = COLORS.textFixed;
+
+      for (let r = 0; r < 9; r++) {
+        for (let c = 0; c < 9; c++) {
+          const num = puzzle[r * 9 + c];
+          if (num !== '0' && num !== 0) {
+            const x = boardX + c * cellSize + cellSize / 2;
+            const y = boardY + r * cellSize + cellSize / 2;
+            ctx.fillText(String(num), x, y);
+          }
+        }
+      }
+    }
+
+    drawHighlight(selectedRow, selectedCol, board) {
+      if (selectedRow < 0 || selectedCol < 0) return;
+      const ctx = this.ctx;
+      const { boardX, boardY, cellSize } = adapter;
+
+      ctx.fillStyle = COLORS.cellHighlight;
+      for (let i = 0; i < 9; i++) {
+        if (i !== selectedCol) ctx.fillRect(boardX + i * cellSize, boardY + selectedRow * cellSize, cellSize, cellSize);
+        if (i !== selectedRow) ctx.fillRect(boardX + selectedCol * cellSize, boardY + i * cellSize, cellSize, cellSize);
+      }
+
+      const boxRow = Math.floor(selectedRow / 3) * 3;
+      const boxCol = Math.floor(selectedCol / 3) * 3;
+      for (let r = boxRow; r < boxRow + 3; r++) {
+        for (let c = boxCol; c < boxCol + 3; c++) {
+          if (r !== selectedRow || c !== selectedCol) {
+            ctx.fillRect(boardX + c * cellSize, boardY + r * cellSize, cellSize, cellSize);
+          }
+        }
+      }
+
+      ctx.fillStyle = COLORS.cellSelected;
+      ctx.fillRect(boardX + selectedCol * cellSize, boardY + selectedRow * cellSize, cellSize, cellSize);
+
+      const selectedNum = board ? board[selectedRow * 9 + selectedCol] : 0;
+      if (selectedNum && selectedNum !== 0 && selectedNum !== '0') {
+        ctx.fillStyle = COLORS.cellSameNumber;
+        for (let r = 0; r < 9; r++) {
+          for (let c = 0; c < 9; c++) {
+            if (r === selectedRow && c === selectedCol) continue;
+            if (String(board[r * 9 + c]) === String(selectedNum)) {
+              ctx.fillRect(boardX + c * cellSize, boardY + r * cellSize, cellSize, cellSize);
+            }
+          }
+        }
+      }
+    }
+
+    drawUserNumbers(board, puzzle, conflicts) {
+      const ctx = this.ctx;
+      const { boardX, boardY, cellSize } = adapter;
+
+      ctx.font = `bold ${FONT.cellNumber}px Arial`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      for (let r = 0; r < 9; r++) {
+        for (let c = 0; c < 9; c++) {
+          if (puzzle[r * 9 + c] !== '0' && puzzle[r * 9 + c] !== 0) continue;
+          const num = board[r * 9 + c];
+          if (!num || num === 0 || num === '0') continue;
+
+          const isConflict = conflicts && conflicts.has(`${r},${c}`);
+          ctx.fillStyle = isConflict ? COLORS.textError : COLORS.textUser;
+          const x = boardX + c * cellSize + cellSize / 2;
+          const y = boardY + r * cellSize + cellSize / 2;
+          ctx.fillText(String(num), x, y);
+        }
+      }
+    }
+
+    drawNotes(notes) {
+      const ctx = this.ctx;
+      const { boardX, boardY, cellSize } = adapter;
+      const noteSize = Math.floor(cellSize / 3);
+
+      ctx.font = `${FONT.noteNumber}px Arial`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = COLORS.textNote;
+
+      for (const [key, nums] of Object.entries(notes)) {
+        const [r, c] = key.split(',').map(Number);
+        for (const n of nums) {
+          const nr = Math.floor((n - 1) / 3);
+          const nc = (n - 1) % 3;
+          const x = boardX + c * cellSize + nc * noteSize + noteSize / 2;
+          const y = boardY + r * cellSize + nr * noteSize + noteSize / 2;
+          ctx.fillText(String(n), x, y);
+        }
+      }
+    }
+
+    drawConflictCells(conflicts) {
+      if (!conflicts || conflicts.size === 0) return;
+      const ctx = this.ctx;
+      const { boardX, boardY, cellSize } = adapter;
+
+      ctx.fillStyle = COLORS.cellConflict;
+      for (const key of conflicts) {
+        const [r, c] = key.split(',').map(Number);
+        ctx.fillRect(boardX + c * cellSize, boardY + r * cellSize, cellSize, cellSize);
+      }
+    }
+  }
+
+  class KeyboardRenderer {
+    constructor(ctx) {
+      this.ctx = ctx;
+      this._layout = null;
+      this._toolbarLayout = null;
+    }
+
+    getLayout() {
+      if (this._layout) return this._layout;
+
+      const { screenWidth, keyboardY, keyboardHeight, px } = adapter;
+      const padding = px(12);
+      const totalWidth = screenWidth - padding * 2;
+
+      const cols = 5;
+      const rows = 2;
+      const gap = px(8);
+      const keyW = Math.floor((totalWidth - gap * (cols - 1)) / cols);
+      const keyH = Math.floor((keyboardHeight * 0.55 - gap) / rows);
+      const startX = padding;
+      const startY = keyboardY;
+
+      const keys = [];
+      for (let i = 1; i <= 9; i++) {
+        const row = Math.floor((i - 1) / cols);
+        const col = (i - 1) % cols;
+        keys.push({
+          num: i,
+          x: startX + col * (keyW + gap),
+          y: startY + row * (keyH + gap),
+          w: keyW,
+          h: keyH
+        });
+      }
+
+      this._layout = { keys, keyW, keyH, startX, startY };
+      return this._layout;
+    }
+
+    getToolbarLayout() {
+      if (this._toolbarLayout) return this._toolbarLayout;
+
+      const { screenWidth, screenHeight, px } = adapter;
+      const layout = this.getLayout();
+      const toolY = layout.startY + layout.keyH * 2 + px(8) * 2 + px(12);
+      const availableH = screenHeight - toolY - px(20);
+      const toolSize = Math.min(px(132), availableH);
+      const gap = px(10);
+      const tools = ['undo', 'redo', 'erase', 'note', 'hint'];
+      const totalW = tools.length * toolSize + (tools.length - 1) * gap;
+      const startX = (screenWidth - totalW) / 2;
+
+      this._toolbarLayout = tools.map((name, i) => ({
+        name,
+        x: startX + i * (toolSize + gap),
+        y: toolY,
+        size: toolSize
+      }));
+      return this._toolbarLayout;
+    }
+
+    draw(activeNum, noteMode, hintBalance) {
+      const ctx = this.ctx;
+      const { keys } = this.getLayout();
+      const radius = adapter.px(8);
+
+      for (const key of keys) {
+        const isActive = key.num === activeNum;
+        ctx.fillStyle = isActive ? COLORS.keyboardKeyActive : COLORS.keyboardKey;
+        roundRect(ctx, key.x, key.y, key.w, key.h, radius);
+        ctx.fill();
+
+        ctx.font = `bold ${FONT.keyboard}px Arial`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = COLORS.keyboardText;
+        ctx.fillText(String(key.num), key.x + key.w / 2, key.y + key.h / 2);
+      }
+
+      const tools = this.getToolbarLayout();
+      for (const tool of tools) {
+        const isActive = (tool.name === 'note' && noteMode);
+
+        if (isActive) {
+          ctx.fillStyle = COLORS.keyboardKeyActive;
+          roundRect(ctx, tool.x, tool.y, tool.size, tool.size, adapter.px(8));
+          ctx.fill();
+        }
+
+        ctx.fillStyle = isActive ? COLORS.toolbarActive : COLORS.toolbarIcon;
+        ctx.font = `${Math.floor(tool.size * 0.4)}px Arial`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        const icons = { undo: '↩', redo: '↪', erase: '⌫', note: '笔', hint: '💡' };
+        ctx.fillText(icons[tool.name], tool.x + tool.size / 2, tool.y + tool.size * 0.35);
+
+        ctx.font = `${adapter.px(22)}px Arial`;
+        ctx.fillStyle = isActive ? COLORS.toolbarActive : COLORS.toolbarIcon;
+
+        if (tool.name === 'hint') {
+          const hintLabel = hintBalance > 0 ? `提示(${hintBalance})` : '看视频提示';
+          ctx.fillStyle = hintBalance > 0 ? COLORS.toolbarIcon : COLORS.toolbarActive;
+          ctx.fillText(hintLabel, tool.x + tool.size / 2, tool.y + tool.size * 0.75);
+        } else {
+          const labels = { undo: '撤销', redo: '重做', erase: '擦除', note: '笔记' };
+          ctx.fillText(labels[tool.name], tool.x + tool.size / 2, tool.y + tool.size * 0.75);
+        }
+      }
+    }
+
+    hitTest(x, y) {
+      const { keys } = this.getLayout();
+      for (const key of keys) {
+        if (x >= key.x && x <= key.x + key.w && y >= key.y && y <= key.y + key.h) {
+          return { type: 'number', value: key.num };
+        }
+      }
+
+      const tools = this.getToolbarLayout();
+      for (const tool of tools) {
+        if (x >= tool.x && x <= tool.x + tool.size && y >= tool.y && y <= tool.y + tool.size) {
+          return { type: 'tool', value: tool.name };
+        }
+      }
+
+      return null;
+    }
+  }
+
+  class UIRenderer {
+    constructor(ctx) {
+      this.ctx = ctx;
+    }
+
+    drawTimer(seconds, x, y) {
+      const ctx = this.ctx;
+      const min = Math.floor(seconds / 60);
+      const sec = seconds % 60;
+      const text = `${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+
+      ctx.font = `${FONT.body}px Arial`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = COLORS.textFixed;
+      ctx.fillText(text, x, y);
+    }
+
+    drawLevelInfo(levelId, difficulty, x, y) {
+      const ctx = this.ctx;
+      const diffNames = { beginner: '入门', easy: '简单', medium: '中等', hard: '困难', expert: '专家' };
+      const text = `第${levelId}关 · ${diffNames[difficulty] || difficulty}`;
+
+      ctx.font = `bold ${FONT.body}px Arial`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = COLORS.textFixed;
+      ctx.fillText(text, x, y);
+    }
+
+    drawButton(text, x, y, w, h, primary = true) {
+      const ctx = this.ctx;
+      const radius = adapter.px(8);
+
+      ctx.fillStyle = primary ? COLORS.buttonPrimary : COLORS.keyboardKey;
+      roundRect(ctx, x, y, w, h, radius);
+      ctx.fill();
+
+      ctx.font = `bold ${FONT.body}px Arial`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = primary ? COLORS.buttonText : COLORS.textFixed;
+      ctx.fillText(text, x + w / 2, y + h / 2);
+
+      return { x, y, w, h };
+    }
+
+    drawDialog(title, content, buttons) {
+      const ctx = this.ctx;
+      const { screenWidth, screenHeight, px } = adapter;
+
+      ctx.fillStyle = COLORS.dialogOverlay;
+      ctx.fillRect(0, 0, screenWidth, screenHeight);
+
+      const dw = screenWidth * 0.8;
+      const dh = px(300);
+      const dx = (screenWidth - dw) / 2;
+      const dy = (screenHeight - dh) / 2;
+
+      ctx.fillStyle = '#FFFFFF';
+      roundRect(ctx, dx, dy, dw, dh, px(16));
+      ctx.fill();
+
+      ctx.font = `bold ${FONT.title}px Arial`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = COLORS.textFixed;
+      ctx.fillText(title, dx + dw / 2, dy + px(50));
+
+      ctx.font = `${FONT.body}px Arial`;
+      ctx.fillStyle = COLORS.toolbarIcon;
+      ctx.fillText(content, dx + dw / 2, dy + px(120));
+
+      const btnW = px(180);
+      const btnH = px(70);
+      const btnGap = px(20);
+      const totalBtnW = buttons.length * btnW + (buttons.length - 1) * btnGap;
+      const btnStartX = dx + (dw - totalBtnW) / 2;
+      const btnY = dy + dh - px(100);
+
+      const hitAreas = [];
+      buttons.forEach((btn, i) => {
+        const bx = btnStartX + i * (btnW + btnGap);
+        this.drawButton(btn.text, bx, btnY, btnW, btnH, btn.primary !== false);
+        hitAreas.push({ ...btn, x: bx, y: btnY, w: btnW, h: btnH });
+      });
+
+      return hitAreas;
+    }
+
+    drawToast(text, alpha = 1) {
+      const ctx = this.ctx;
+      const { screenWidth, screenHeight, px } = adapter;
+
+      ctx.globalAlpha = alpha;
+      ctx.font = `${FONT.body}px Arial`;
+      const tw = ctx.measureText(text).width + px(40);
+      const th = px(60);
+      const tx = (screenWidth - tw) / 2;
+      const ty = screenHeight * 0.4;
+
+      ctx.fillStyle = COLORS.toastBg;
+      roundRect(ctx, tx, ty, tw, th, px(8));
+      ctx.fill();
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = COLORS.toastText;
+      ctx.fillText(text, tx + tw / 2, ty + th / 2);
+
+      ctx.globalAlpha = 1;
+    }
+
+    drawStars(count, x, y, size) {
+      const ctx = this.ctx;
+      const gap = size * 0.3;
+
+      for (let i = 0; i < 3; i++) {
+        ctx.font = `${size}px Arial`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = i < count ? COLORS.starActive : COLORS.starInactive;
+        ctx.fillText('★', x + i * (size + gap), y);
+      }
+    }
+
+    drawHintBadge(count, x, y) {
+      const ctx = this.ctx;
+      const text = `×${count}`;
+      ctx.font = `${adapter.px(20)}px Arial`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = COLORS.toolbarActive;
+      ctx.fillText(text, x, y);
+    }
+  }
+
+  const GameState = {
+    IDLE: 'idle',
+    PLAYING: 'playing',
+    PAUSED: 'paused',
+    RESULT: 'result'
+  };
+
+  class GameScene {
+    constructor() {
+      this.manager = null;
+      this.state = GameState.IDLE;
+      this.board = null;
+      this.validator = new Validator();
+      this.timer = new Timer();
+      this.history = new HistoryStack();
+      this.hintSystem = null;
+
+      this.boardRenderer = null;
+      this.keyboardRenderer = null;
+      this.uiRenderer = null;
+
+      this.selectedRow = -1;
+      this.selectedCol = -1;
+      this.noteMode = false;
+      this.conflicts = new Set();
+      this.levelId = 1;
+      this.levelData = null;
+
+      this.toast = null;
+      this.toastTimer = 0;
+      this.highlightCells = null;
+      this.highlightTimer = 0;
+      this.fingerGuide = null;
+      this.consecutiveErrors = 0;
+      this.celebration = null;
+    }
+
+    onEnter(params) {
+      this.levelId = params.levelId || 1;
+      this.fromScene = params.fromScene || 'home';
+      this.loadLevel(this.levelId);
+      if (params.sharedBoard) {
+        this.board.cells = params.sharedBoard.split('').map(Number);
+      }
+      this.state = GameState.PLAYING;
+      this.timer.start();
+      this.selectedRow = -1;
+      this.selectedCol = -1;
+      this.noteMode = false;
+      this.conflicts = new Set();
+      this.toast = null;
+      this.highlightCells = null;
+      this.fingerGuide = null;
+
+      // First time playing: delayed input guide (only if never filled any number)
+      if (!this.manager.userData.data.hasSeenInputGuide && !this.manager.userData.data.hasEverFilled) {
+        this.inputGuidePhase = 1;
+        this.inputGuideTimer = Date.now() + 5000;
+        this.hasInteracted = false;
+      } else {
+        this.inputGuidePhase = 0;
+        this.inputGuideTimer = 0;
+        this.hasInteracted = true;
+      }
+    }
+
+    onExit() {
+      this.timer.pause();
+      this.saveProgress();
+    }
+
+    loadLevel(levelId) {
+      const difficulty = levelId <= GAME.BEGINNER_MAX_LEVEL ? 'beginner' : 'easy';
+      const puzzles = this.manager.puzzles[difficulty];
+      this.levelData = puzzles.levels.find(l => l.id === levelId);
+
+      if (!this.levelData) {
+        this.showToast('关卡数据不存在');
+        return;
+      }
+
+      this.board = new Board(this.levelData.puzzle, this.levelData.solution);
+      this.hintSystem = new HintSystem(this.board, this.manager.userData.data);
+      this.history.clear();
+      this.timer.reset();
+
+      const save = this.manager.storage.load(`save_level_${levelId}`);
+      if (save && save.levelId === levelId) {
+        this.board.restore(save);
+        this.timer.setElapsed(save.elapsed || 0);
+        if (save.history) this.history.restore(save);
+        if (save.hintsUsed) this.hintSystem.hintsUsed = save.hintsUsed;
+        if (save.highlightsUsed) this.hintSystem.highlightsUsed = save.highlightsUsed;
+        if (save.errChecksUsed) this.hintSystem.errChecksUsed = save.errChecksUsed;
+      }
+
+      this.boardRenderer = new BoardRenderer(this.manager.ctx);
+      this.keyboardRenderer = new KeyboardRenderer(this.manager.ctx);
+      this.uiRenderer = new UIRenderer(this.manager.ctx);
+    }
+
+    saveProgress() {
+      if (!this.board || this.state === GameState.RESULT) return;
+      const data = {
+        levelId: this.levelId,
+        ...this.board.serialize(),
+        ...this.history.serialize(),
+        elapsed: this.timer.getSeconds(),
+        ...this.hintSystem.serialize(),
+        timestamp: Date.now()
+      };
+      this.manager.storage.save(`save_level_${this.levelId}`, data);
+    }
+
+    update() {
+      if (this.toast && Date.now() > this.toastTimer) {
+        this.toast = null;
+      }
+      if (this.highlightCells && Date.now() > this.highlightTimer) {
+        this.highlightCells = null;
+      }
+      // Trigger input guide after 5s of no interaction
+      if (this.inputGuideTimer && !this.fingerGuide && !this.hasInteracted && Date.now() > this.inputGuideTimer) {
+        this.inputGuideTimer = 0;
+        this.manager.userData.data.hasSeenInputGuide = true;
+        this.manager.userData.save();
+        this.startInputGuidePhase1();
+      }
+      // Auto-advance after celebration
+      if (this.celebration && Date.now() - this.celebration.startTime > 3000) {
+        const nextLevel = this.celebration.nextLevel;
+        this.celebration = null;
+        if (nextLevel > 0) {
+          this.manager.switchTo('game', { levelId: nextLevel, fromScene: this.fromScene || 'home' });
+        } else {
+          this.manager.switchTo('home');
+        }
+      }
+    }
+
+    render(ctx) {
+      const { screenWidth, screenHeight, px } = adapter;
+
+      // Background
+      ctx.fillStyle = COLORS.background;
+      ctx.fillRect(0, 0, screenWidth, screenHeight);
+
+      // Board background
+      ctx.fillStyle = COLORS.boardBg;
+      ctx.fillRect(adapter.boardX, adapter.boardY, adapter.boardSize, adapter.boardSize);
+
+      // Highlight
+      if (this.conflicts.size > 0) {
+        this.boardRenderer.drawConflictCells(this.conflicts);
+      }
+      if (this.highlightCells) {
+        ctx.fillStyle = '#FFF9C4';
+        for (const [r, c] of this.highlightCells) {
+          ctx.fillRect(adapter.boardX + c * adapter.cellSize, adapter.boardY + r * adapter.cellSize, adapter.cellSize, adapter.cellSize);
+        }
+      }
+      this.boardRenderer.drawHighlight(this.selectedRow, this.selectedCol, this.board ? this.board.cells : null);
+
+      // Grid
+      this.boardRenderer.drawGrid();
+
+      // Numbers
+      if (this.board) {
+        this.boardRenderer.drawFixedNumbers(this.levelData.puzzle);
+        this.boardRenderer.drawUserNumbers(this.board.cells, this.levelData.puzzle, this.conflicts);
+        this.boardRenderer.drawNotes(this.board.notes);
+      }
+
+      // Header: level info + timer (same row as buttons)
+      const difficulty = this.levelId <= GAME.BEGINNER_MAX_LEVEL ? 'beginner' : 'easy';
+      const btnRowY = px(250) + px(28);
+      this.uiRenderer.drawLevelInfo(this.levelId, difficulty, screenWidth / 2, btnRowY);
+      this.uiRenderer.drawTimer(this.timer.getSeconds(), screenWidth / 2, btnRowY + px(30));
+
+      // Keyboard + toolbar
+      const activeNum = (this.selectedRow >= 0 && this.selectedCol >= 0) ? this.board.getCell(this.selectedRow, this.selectedCol) : 0;
+      this.keyboardRenderer.draw(activeNum, this.noteMode, this.manager.userData.data.hintBalance);
+
+      // Back button (styled)
+      const backBtnX = px(16);
+      const backBtnY = px(250);
+      const backBtnW = px(120);
+      const backBtnH = px(56);
+      ctx.fillStyle = COLORS.keyboardKey;
+      roundRect(ctx, backBtnX, backBtnY, backBtnW, backBtnH, px(28));
+      ctx.fill();
+      ctx.font = `bold ${px(24)}px Arial`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = COLORS.textFixed;
+      ctx.fillText('← 返回', backBtnX + backBtnW / 2, backBtnY + backBtnH / 2);
+
+      // Share button (styled)
+      const shareBtnW = px(120);
+      const shareBtnH = px(56);
+      const shareBtnX = screenWidth - shareBtnW - px(16);
+      const shareBtnY = px(250);
+      ctx.fillStyle = COLORS.buttonPrimary;
+      roundRect(ctx, shareBtnX, shareBtnY, shareBtnW, shareBtnH, px(28));
+      ctx.fill();
+      ctx.font = `bold ${px(24)}px Arial`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = COLORS.buttonText;
+      ctx.fillText('求助', shareBtnX + shareBtnW / 2, shareBtnY + shareBtnH / 2);
+
+      // Toast
+      if (this.toast) {
+        this.uiRenderer.drawToast(this.toast);
+      }
+
+      // Celebration overlay
+      if (this.celebration) {
+        this.renderCelebration(ctx);
+      }
+
+      // Finger guide animation
+      this.renderFingerGuide(ctx);
+    }
+
+    onTouchStart() {}
+

@@ -1,8 +1,1 @@
-{
-  "appid": "ttXXXXXXXX",
-  "projectname": "sudoku",
-  "setting": {
-    "es6": true,
-    "minified": true
-  }
-}
+{"appid":"tt0f87793a91e05aa302","projectname":"jiugongmijing","compileType":"game","setting":{"es6":true,"minified":true},"condition":{"game":{"current":-1,"list":[]}}}

@@ -18,10 +18,10 @@
   const cellSize = Math.floor(boardSize / 9);
   const boardActualSize = cellSize * 9;
   const boardX = Math.floor((screenWidth - boardActualSize) / 2);
-  const boardY = Math.floor(screenHeight * 0.1);
+  const boardY = Math.floor(screenHeight * 0.22);
 
-  const keyboardY = boardY + boardActualSize + px(40);
-  const keyboardHeight = screenHeight - keyboardY - px(30);
+  const keyboardY = boardY + boardActualSize + px(20);
+  const keyboardHeight = screenHeight - keyboardY - px(10);
 
   var adapter = {
     screenWidth,
@@ -93,7 +93,7 @@
 
   function initFontSizes(cellSize, px) {
     FONT.cellNumber = Math.floor(cellSize * 0.55);
-    FONT.noteNumber = Math.floor(cellSize * 0.22);
+    FONT.noteNumber = Math.floor(cellSize * 0.32);
     FONT.keyboard = Math.floor(px(44));
     FONT.title = Math.floor(px(40));
     FONT.body = Math.floor(px(28));
@@ -207,11 +207,11 @@
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = COLORS.textFixed;
-      ctx.fillText('数独', screenWidth / 2, screenHeight * 0.2);
+      ctx.fillText('九宫秘境', screenWidth / 2, screenHeight * 0.2);
 
       ctx.font = `${px(24)}px Arial`;
       ctx.fillStyle = COLORS.toolbarIcon;
-      ctx.fillText('经典数独 · 挑战你的逻辑思维', screenWidth / 2, screenHeight * 0.28);
+      ctx.fillText('经典数独 · 挑战你的逻辑极限', screenWidth / 2, screenHeight * 0.28);
 
       for (const btn of this.buttons) {
         const radius = px(12);
@@ -246,7 +246,20 @@
         if (x >= btn.x && x <= btn.x + btn.w && y >= btn.y && y <= btn.y + btn.h) {
           if (btn.action === 'play') {
             const userData = this.manager.userData;
-            this.manager.switchTo('game', { levelId: userData.data.unlockedLevel });
+            const levelId = userData.data.unlockedLevel;
+            const adNeeded = needsAdForLevel(levelId, userData.data);
+            if (adNeeded) {
+              this.manager.adService.showRewarded().then(() => {
+                if (!userData.data.adUnlockedLevels) userData.data.adUnlockedLevels = [];
+                if (!userData.data.adUnlockedLevels.includes(levelId)) {
+                  userData.data.adUnlockedLevels.push(levelId);
+                }
+                userData.save();
+                this.manager.switchTo('game', { levelId, fromScene: 'home' });
+              }).catch(() => {});
+            } else {
+              this.manager.switchTo('game', { levelId, fromScene: 'home' });
+            }
           } else if (btn.action === 'levels') {
             this.manager.switchTo('levelSelect');
           }
@@ -261,12 +274,22 @@
       this.manager = null;
       this.scrollY = 0;
       this.touchStartY = 0;
+      this.lastTouchY = 0;
+      this.velocity = 0;
       this.levels = [];
+      this.maxScroll = 0;
     }
 
     onEnter() {
       this.scrollY = 0;
+      this.velocity = 0;
       this.buildLevels();
+      const cols = 5;
+      const { px } = adapter;
+      const rows = Math.ceil(this.levels.length / cols);
+      const cellH = px(120);
+      const gap = px(16);
+      this.maxScroll = Math.max(0, rows * (cellH + gap) - (adapter.screenHeight - px(250)));
     }
 
     onExit() {}
@@ -277,7 +300,8 @@
 
       for (let i = 1; i <= GAME.TOTAL_LEVELS; i++) {
         const completed = userData.completedLevels[String(i)];
-        const unlocked = i <= userData.unlockedLevel;
+        const unlocked = i <= 5 || i <= userData.unlockedLevel ||
+          (userData.adUnlockedLevels && userData.adUnlockedLevels.includes(i));
         const skipped = userData.skippedLevels.includes(i);
 
         this.levels.push({
@@ -290,7 +314,15 @@
       }
     }
 
-    update() {}
+    update() {
+      if (Math.abs(this.velocity) > 0.5) {
+        this.scrollY += this.velocity;
+        this.velocity *= 0.92;
+        this.scrollY = Math.max(0, Math.min(this.maxScroll, this.scrollY));
+      } else {
+        this.velocity = 0;
+      }
+    }
 
     render(ctx) {
       const { screenWidth, screenHeight, px } = adapter;
@@ -298,17 +330,7 @@
       ctx.fillStyle = COLORS.background;
       ctx.fillRect(0, 0, screenWidth, screenHeight);
 
-      // Header
-      ctx.font = `bold ${px(36)}px Arial`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = COLORS.textFixed;
-      ctx.fillText('关卡选择', screenWidth / 2, px(50));
-
-      // Back button
-      ctx.font = `${px(32)}px Arial`;
-      ctx.textAlign = 'left';
-      ctx.fillText('←', px(20), px(50));
+      const headerBottom = px(230);
 
       // Grid
       const cols = 5;
@@ -317,7 +339,7 @@
       const gap = px(16);
       const totalW = cols * cellW + (cols - 1) * gap;
       const startX = (screenWidth - totalW) / 2;
-      const startY = px(100) - this.scrollY;
+      const startY = px(250) - this.scrollY;
 
       for (let i = 0; i < this.levels.length; i++) {
         const level = this.levels[i];
@@ -326,7 +348,7 @@
         const x = startX + col * (cellW + gap);
         const y = startY + row * (cellH + gap);
 
-        if (y + cellH < 0 || y > screenHeight) continue;
+        if (y + cellH < headerBottom || y > screenHeight) continue;
 
         // Cell background
         if (!level.unlocked) {
@@ -364,24 +386,51 @@
           ctx.fillText('🔒', x + cellW / 2, y + cellH * 0.75);
         }
       }
+
+      // Header overlay (covers scrolled content)
+      ctx.fillStyle = COLORS.background;
+      ctx.fillRect(0, 0, screenWidth, headerBottom);
+
+      ctx.font = `bold ${px(36)}px Arial`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = COLORS.textFixed;
+      ctx.fillText('关卡选择', screenWidth / 2, px(190));
+
+      // Back button
+      const backBtnX = px(16);
+      const backBtnY = px(166);
+      const backBtnW = px(120);
+      const backBtnH = px(56);
+      ctx.fillStyle = COLORS.keyboardKey;
+      roundRect(ctx, backBtnX, backBtnY, backBtnW, backBtnH, px(28));
+      ctx.fill();
+      ctx.font = `bold ${px(24)}px Arial`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = COLORS.textFixed;
+      ctx.fillText('← 返回', backBtnX + backBtnW / 2, backBtnY + backBtnH / 2);
     }
 
     onTouchStart(x, y) {
       this.touchStartY = y;
+      this.lastTouchY = y;
+      this.velocity = 0;
     }
 
     onTouchEnd(x, y) {
       const { px } = adapter;
       const dy = y - this.touchStartY;
 
-      // Scroll
+      // Scroll with velocity
       if (Math.abs(dy) > 10) {
-        this.scrollY = Math.max(0, this.scrollY - dy);
+        this.velocity = -(y - this.lastTouchY) * 2;
+        this.scrollY = Math.max(0, Math.min(this.maxScroll, this.scrollY - dy));
         return;
       }
 
       // Back button
-      if (x < px(80) && y < px(80)) {
+      if (x >= px(16) && x <= px(136) && y >= px(166) && y <= px(222)) {
         this.manager.switchTo('home');
         return;
       }
@@ -394,18 +443,31 @@
       const { screenWidth } = adapter;
       const totalW = cols * cellW + (cols - 1) * gap;
       const startX = (screenWidth - totalW) / 2;
-      const startY = px(100) - this.scrollY;
+      const startY = px(250) - this.scrollY;
 
       for (let i = 0; i < this.levels.length; i++) {
         const level = this.levels[i];
-        if (!level.unlocked) continue;
         const row = Math.floor(i / cols);
         const col = i % cols;
         const lx = startX + col * (cellW + gap);
         const ly = startY + row * (cellH + gap);
 
         if (x >= lx && x <= lx + cellW && y >= ly && y <= ly + cellH) {
-          this.manager.switchTo('game', { levelId: level.id });
+          const levelId = level.id;
+          const adNeeded = needsAdForLevel(levelId, this.manager.userData.data);
+          if (adNeeded) {
+            this.manager.adService.showRewarded().then(() => {
+              const ud = this.manager.userData.data;
+              if (!ud.adUnlockedLevels) ud.adUnlockedLevels = [];
+              if (!ud.adUnlockedLevels.includes(levelId)) {
+                ud.adUnlockedLevels.push(levelId);
+              }
+              this.manager.userData.save();
+              this.manager.switchTo('game', { levelId, fromScene: 'levelSelect' });
+            }).catch(() => {});
+          } else {
+            this.manager.switchTo('game', { levelId, fromScene: 'levelSelect' });
+          }
           return;
         }
       }
@@ -776,49 +838,6 @@
   class BoardRenderer {
     constructor(ctx) {
       this.ctx = ctx;
-      this.numberCache = null;
-    }
-
-    buildNumberCache() {
-      this.numberCache = {};
-      for (let n = 1; n <= 9; n++) {
-        const c = tt.createCanvas();
-        const size = adapter.cellSize * adapter.dpr;
-        c.width = size;
-        c.height = size;
-        const ctx = c.getContext('2d');
-        ctx.scale(adapter.dpr, adapter.dpr);
-        ctx.font = `bold ${FONT.cellNumber}px Arial`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillStyle = COLORS.textFixed;
-        ctx.fillText(String(n), adapter.cellSize / 2, adapter.cellSize / 2);
-        this.numberCache[`fixed_${n}`] = c;
-
-        const c2 = tt.createCanvas();
-        c2.width = size;
-        c2.height = size;
-        const ctx2 = c2.getContext('2d');
-        ctx2.scale(adapter.dpr, adapter.dpr);
-        ctx2.font = `bold ${FONT.cellNumber}px Arial`;
-        ctx2.textAlign = 'center';
-        ctx2.textBaseline = 'middle';
-        ctx2.fillStyle = COLORS.textUser;
-        ctx2.fillText(String(n), adapter.cellSize / 2, adapter.cellSize / 2);
-        this.numberCache[`user_${n}`] = c2;
-
-        const c3 = tt.createCanvas();
-        c3.width = size;
-        c3.height = size;
-        const ctx3 = c3.getContext('2d');
-        ctx3.scale(adapter.dpr, adapter.dpr);
-        ctx3.font = `bold ${FONT.cellNumber}px Arial`;
-        ctx3.textAlign = 'center';
-        ctx3.textBaseline = 'middle';
-        ctx3.fillStyle = COLORS.textError;
-        ctx3.fillText(String(n), adapter.cellSize / 2, adapter.cellSize / 2);
-        this.numberCache[`error_${n}`] = c3;
-      }
     }
 
     drawBackground() {
@@ -869,16 +888,21 @@
     }
 
     drawFixedNumbers(puzzle) {
-      if (!this.numberCache) this.buildNumberCache();
+      const ctx = this.ctx;
       const { boardX, boardY, cellSize } = adapter;
+
+      ctx.font = `bold ${FONT.cellNumber}px Arial`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = COLORS.textFixed;
 
       for (let r = 0; r < 9; r++) {
         for (let c = 0; c < 9; c++) {
           const num = puzzle[r * 9 + c];
           if (num !== '0' && num !== 0) {
-            const x = boardX + c * cellSize;
-            const y = boardY + r * cellSize;
-            this.ctx.drawImage(this.numberCache[`fixed_${num}`], x, y, cellSize, cellSize);
+            const x = boardX + c * cellSize + cellSize / 2;
+            const y = boardY + r * cellSize + cellSize / 2;
+            ctx.fillText(String(num), x, y);
           }
         }
       }
@@ -923,8 +947,12 @@
     }
 
     drawUserNumbers(board, puzzle, conflicts) {
-      if (!this.numberCache) this.buildNumberCache();
+      const ctx = this.ctx;
       const { boardX, boardY, cellSize } = adapter;
+
+      ctx.font = `bold ${FONT.cellNumber}px Arial`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
 
       for (let r = 0; r < 9; r++) {
         for (let c = 0; c < 9; c++) {
@@ -933,10 +961,10 @@
           if (!num || num === 0 || num === '0') continue;
 
           const isConflict = conflicts && conflicts.has(`${r},${c}`);
-          const key = isConflict ? `error_${num}` : `user_${num}`;
-          const x = boardX + c * cellSize;
-          const y = boardY + r * cellSize;
-          this.ctx.drawImage(this.numberCache[key], x, y, cellSize, cellSize);
+          ctx.fillStyle = isConflict ? COLORS.textError : COLORS.textUser;
+          const x = boardX + c * cellSize + cellSize / 2;
+          const y = boardY + r * cellSize + cellSize / 2;
+          ctx.fillText(String(num), x, y);
         }
       }
     }
@@ -1018,11 +1046,12 @@
     getToolbarLayout() {
       if (this._toolbarLayout) return this._toolbarLayout;
 
-      const { screenWidth, px } = adapter;
+      const { screenWidth, screenHeight, px } = adapter;
       const layout = this.getLayout();
-      const toolY = layout.startY + layout.keyH * 2 + px(8) * 2 + px(20);
-      const toolSize = px(44);
-      const gap = px(32);
+      const toolY = layout.startY + layout.keyH * 2 + px(8) * 2 + px(12);
+      const availableH = screenHeight - toolY - px(20);
+      const toolSize = Math.min(px(132), availableH);
+      const gap = px(10);
       const tools = ['undo', 'redo', 'erase', 'note', 'hint'];
       const totalW = tools.length * toolSize + (tools.length - 1) * gap;
       const startX = (screenWidth - totalW) / 2;
@@ -1036,7 +1065,7 @@
       return this._toolbarLayout;
     }
 
-    draw(activeNum, noteMode) {
+    draw(activeNum, noteMode, hintBalance) {
       const ctx = this.ctx;
       const { keys } = this.getLayout();
       const radius = adapter.px(8);
@@ -1057,18 +1086,32 @@
       const tools = this.getToolbarLayout();
       for (const tool of tools) {
         const isActive = (tool.name === 'note' && noteMode);
+
+        if (isActive) {
+          ctx.fillStyle = COLORS.keyboardKeyActive;
+          roundRect(ctx, tool.x, tool.y, tool.size, tool.size, adapter.px(8));
+          ctx.fill();
+        }
+
         ctx.fillStyle = isActive ? COLORS.toolbarActive : COLORS.toolbarIcon;
-        ctx.font = `${Math.floor(tool.size * 0.5)}px Arial`;
+        ctx.font = `${Math.floor(tool.size * 0.4)}px Arial`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
 
-        const icons = { undo: '↩', redo: '↪', erase: '⌫', note: '✎', hint: '💡' };
-        ctx.fillText(icons[tool.name], tool.x + tool.size / 2, tool.y + tool.size / 2);
+        const icons = { undo: '↩', redo: '↪', erase: '⌫', note: '笔', hint: '💡' };
+        ctx.fillText(icons[tool.name], tool.x + tool.size / 2, tool.y + tool.size * 0.35);
 
-        ctx.font = `${adapter.px(18)}px Arial`;
-        ctx.fillStyle = COLORS.toolbarIcon;
-        const labels = { undo: '撤销', redo: '重做', erase: '擦除', note: '笔记', hint: '提示' };
-        ctx.fillText(labels[tool.name], tool.x + tool.size / 2, tool.y + tool.size + adapter.px(14));
+        ctx.font = `${adapter.px(22)}px Arial`;
+        ctx.fillStyle = isActive ? COLORS.toolbarActive : COLORS.toolbarIcon;
+
+        if (tool.name === 'hint') {
+          const hintLabel = hintBalance > 0 ? `提示(${hintBalance})` : '看视频提示';
+          ctx.fillStyle = hintBalance > 0 ? COLORS.toolbarIcon : COLORS.toolbarActive;
+          ctx.fillText(hintLabel, tool.x + tool.size / 2, tool.y + tool.size * 0.75);
+        } else {
+          const labels = { undo: '撤销', redo: '重做', erase: '擦除', note: '笔记' };
+          ctx.fillText(labels[tool.name], tool.x + tool.size / 2, tool.y + tool.size * 0.75);
+        }
       }
     }
 
@@ -1082,7 +1125,7 @@
 
       const tools = this.getToolbarLayout();
       for (const tool of tools) {
-        if (x >= tool.x && x <= tool.x + tool.size && y >= tool.y && y <= tool.y + tool.size + adapter.px(20)) {
+        if (x >= tool.x && x <= tool.x + tool.size && y >= tool.y && y <= tool.y + tool.size) {
           return { type: 'tool', value: tool.name };
         }
       }
@@ -1260,11 +1303,18 @@
       this.toastTimer = 0;
       this.highlightCells = null;
       this.highlightTimer = 0;
+      this.fingerGuide = null;
+      this.consecutiveErrors = 0;
+      this.celebration = null;
     }
 
     onEnter(params) {
       this.levelId = params.levelId || 1;
+      this.fromScene = params.fromScene || 'home';
       this.loadLevel(this.levelId);
+      if (params.sharedBoard) {
+        this.board.cells = params.sharedBoard.split('').map(Number);
+      }
       this.state = GameState.PLAYING;
       this.timer.start();
       this.selectedRow = -1;
@@ -1273,6 +1323,18 @@
       this.conflicts = new Set();
       this.toast = null;
       this.highlightCells = null;
+      this.fingerGuide = null;
+
+      // First time playing: delayed input guide (only if never filled any number)
+      if (!this.manager.userData.data.hasSeenInputGuide && !this.manager.userData.data.hasEverFilled) {
+        this.inputGuidePhase = 1;
+        this.inputGuideTimer = Date.now() + 5000;
+        this.hasInteracted = false;
+      } else {
+        this.inputGuidePhase = 0;
+        this.inputGuideTimer = 0;
+        this.hasInteracted = true;
+      }
     }
 
     onExit() {
@@ -1295,7 +1357,7 @@
       this.history.clear();
       this.timer.reset();
 
-      const save = this.manager.storage.load('save_current');
+      const save = this.manager.storage.load(`save_level_${levelId}`);
       if (save && save.levelId === levelId) {
         this.board.restore(save);
         this.timer.setElapsed(save.elapsed || 0);
@@ -1320,7 +1382,7 @@
         ...this.hintSystem.serialize(),
         timestamp: Date.now()
       };
-      this.manager.storage.save('save_current', data);
+      this.manager.storage.save(`save_level_${this.levelId}`, data);
     }
 
     update() {
@@ -1329,6 +1391,23 @@
       }
       if (this.highlightCells && Date.now() > this.highlightTimer) {
         this.highlightCells = null;
+      }
+      // Trigger input guide after 5s of no interaction
+      if (this.inputGuideTimer && !this.fingerGuide && !this.hasInteracted && Date.now() > this.inputGuideTimer) {
+        this.inputGuideTimer = 0;
+        this.manager.userData.data.hasSeenInputGuide = true;
+        this.manager.userData.save();
+        this.startInputGuidePhase1();
+      }
+      // Auto-advance after celebration
+      if (this.celebration && Date.now() - this.celebration.startTime > 3000) {
+        const nextLevel = this.celebration.nextLevel;
+        this.celebration = null;
+        if (nextLevel > 0) {
+          this.manager.switchTo('game', { levelId: nextLevel, fromScene: this.fromScene || 'home' });
+        } else {
+          this.manager.switchTo('home');
+        }
       }
     }
 
@@ -1365,32 +1444,56 @@
         this.boardRenderer.drawNotes(this.board.notes);
       }
 
-      // Header: level info + timer
+      // Header: level info + timer (same row as buttons)
       const difficulty = this.levelId <= GAME.BEGINNER_MAX_LEVEL ? 'beginner' : 'easy';
-      this.uiRenderer.drawLevelInfo(this.levelId, difficulty, screenWidth * 0.3, adapter.boardY - px(30));
-      this.uiRenderer.drawTimer(this.timer.getSeconds(), screenWidth * 0.75, adapter.boardY - px(30));
-
-      // Hint badge
-      this.uiRenderer.drawHintBadge(
-        this.manager.userData.data.hintBalance,
-        screenWidth * 0.85,
-        adapter.boardY - px(30)
-      );
+      const btnRowY = px(250) + px(28);
+      this.uiRenderer.drawLevelInfo(this.levelId, difficulty, screenWidth / 2, btnRowY);
+      this.uiRenderer.drawTimer(this.timer.getSeconds(), screenWidth / 2, btnRowY + px(30));
 
       // Keyboard + toolbar
       const activeNum = (this.selectedRow >= 0 && this.selectedCol >= 0) ? this.board.getCell(this.selectedRow, this.selectedCol) : 0;
-      this.keyboardRenderer.draw(activeNum, this.noteMode);
+      this.keyboardRenderer.draw(activeNum, this.noteMode, this.manager.userData.data.hintBalance);
 
-      // Pause button
-      ctx.font = `${px(28)}px Arial`;
-      ctx.textAlign = 'left';
-      ctx.fillStyle = COLORS.toolbarIcon;
-      ctx.fillText('⏸', px(16), adapter.boardY - px(30));
+      // Back button (styled)
+      const backBtnX = px(16);
+      const backBtnY = px(250);
+      const backBtnW = px(120);
+      const backBtnH = px(56);
+      ctx.fillStyle = COLORS.keyboardKey;
+      roundRect(ctx, backBtnX, backBtnY, backBtnW, backBtnH, px(28));
+      ctx.fill();
+      ctx.font = `bold ${px(24)}px Arial`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = COLORS.textFixed;
+      ctx.fillText('← 返回', backBtnX + backBtnW / 2, backBtnY + backBtnH / 2);
+
+      // Share button (styled)
+      const shareBtnW = px(120);
+      const shareBtnH = px(56);
+      const shareBtnX = screenWidth - shareBtnW - px(16);
+      const shareBtnY = px(250);
+      ctx.fillStyle = COLORS.buttonPrimary;
+      roundRect(ctx, shareBtnX, shareBtnY, shareBtnW, shareBtnH, px(28));
+      ctx.fill();
+      ctx.font = `bold ${px(24)}px Arial`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = COLORS.buttonText;
+      ctx.fillText('求助', shareBtnX + shareBtnW / 2, shareBtnY + shareBtnH / 2);
 
       // Toast
       if (this.toast) {
         this.uiRenderer.drawToast(this.toast);
       }
+
+      // Celebration overlay
+      if (this.celebration) {
+        this.renderCelebration(ctx);
+      }
+
+      // Finger guide animation
+      this.renderFingerGuide(ctx);
     }
 
     onTouchStart() {}
@@ -1399,14 +1502,118 @@
       if (this.state !== GameState.PLAYING) return;
       if (!this.board) return;
 
+      // Input guide phase 1: user tapped, check if they hit the target cell
+      if (this.fingerGuide && this.fingerGuide.target === 'cell_only') {
+        const { boardX, boardY, cellSize } = adapter;
+        if (x >= boardX && x < boardX + adapter.boardSize &&
+            y >= boardY && y < boardY + adapter.boardSize) {
+          const col = Math.floor((x - boardX) / cellSize);
+          const row = Math.floor((y - boardY) / cellSize);
+          if (row >= 0 && row < 9 && col >= 0 && col < 9 &&
+              !this.board.isFixed(row, col) && this.board.getCell(row, col) === 0) {
+            this.selectedRow = row;
+            this.selectedCol = col;
+            // Move to phase 2: point to correct number
+            this.inputGuidePhase = 2;
+            const correctNum = this.board.getCorrectValue(row, col);
+            this.fingerGuide = {
+              startTime: Date.now(),
+              duration: 99999,
+              target: 'number',
+              guideRow: row,
+              guideCol: col,
+              guideNum: correctNum
+            };
+            return;
+          }
+        }
+        // Tapped elsewhere, dismiss guide and continue normal flow
+        this.fingerGuide = null;
+        this.inputGuidePhase = 0;
+        this.manager.userData.data.hasSeenInputGuide = true;
+        this.manager.userData.save();
+      }
+
+      // Hint guide: cell_then_hint
+      if (this.fingerGuide && this.fingerGuide.target === 'cell_then_hint') {
+        if (this.fingerGuide.phase === 'cell') {
+          // User needs to tap an empty cell
+          const { boardX, boardY, cellSize } = adapter;
+          if (x >= boardX && x < boardX + adapter.boardSize &&
+              y >= boardY && y < boardY + adapter.boardSize) {
+            const col = Math.floor((x - boardX) / cellSize);
+            const row = Math.floor((y - boardY) / cellSize);
+            if (row >= 0 && row < 9 && col >= 0 && col < 9 &&
+                !this.board.isFixed(row, col) && this.board.getCell(row, col) === 0) {
+              this.selectedRow = row;
+              this.selectedCol = col;
+              this.fingerGuide.phase = 'hint';
+              this.fingerGuide.phaseStart = Date.now();
+              this.fingerGuide.guideRow = row;
+              this.fingerGuide.guideCol = col;
+              return;
+            }
+          }
+          // Tapped elsewhere, dismiss
+          this.fingerGuide = null;
+        } else {
+          // Phase hint: user needs to tap the hint button
+          const toolbarLayout = this.keyboardRenderer.getToolbarLayout();
+          const hintTool = toolbarLayout[4];
+          if (x >= hintTool.x && x <= hintTool.x + hintTool.size &&
+              y >= hintTool.y && y <= hintTool.y + hintTool.size) {
+            this.fingerGuide = null;
+            this.doHint();
+            return;
+          }
+          // Tapped elsewhere, dismiss
+          this.fingerGuide = null;
+        }
+      }
+
+      // Dismiss share guide on any tap (don't block)
+      if (this.fingerGuide && this.fingerGuide.target === 'share_btn') {
+        this.fingerGuide = null;
+      }
+
+      // Dismiss number guide
+      if (this.fingerGuide && this.inputGuidePhase === 2) {
+        const kbLayout = this.keyboardRenderer.getLayout();
+        const keyIndex = (this.fingerGuide.guideNum || 1) - 1;
+        const targetKey = kbLayout.keys[keyIndex];
+        if (x >= targetKey.x && x <= targetKey.x + targetKey.w &&
+            y >= targetKey.y && y <= targetKey.y + targetKey.h) {
+          const num = this.fingerGuide.guideNum;
+          this.fingerGuide = null;
+          this.inputGuidePhase = 0;
+          this.manager.userData.data.hasSeenInputGuide = true;
+          this.manager.userData.save();
+          this.handleNumberInput(num);
+          return;
+        }
+        // Tapped elsewhere, dismiss
+        this.fingerGuide = null;
+        this.inputGuidePhase = 0;
+        this.manager.userData.data.hasSeenInputGuide = true;
+        this.manager.userData.save();
+      }
+
       const { px } = adapter;
 
-      // Pause button
-      if (x < px(60) && y < adapter.boardY) {
+      // Back button hit area
+      if (x >= px(16) && x <= px(136) && y >= px(250) && y <= px(306)) {
         this.timer.pause();
         this.state = GameState.PAUSED;
         this.saveProgress();
-        this.manager.switchTo('home');
+        this.manager.switchTo(this.fromScene || 'home');
+        return;
+      }
+
+      // Share button hit area
+      const { screenWidth } = adapter;
+      const shareBtnX = screenWidth - px(136);
+      if (x >= shareBtnX && x <= screenWidth - px(16) && y >= px(250) && y <= px(306)) {
+        this.manager.shareService.shareProgress(this.levelId, this.board);
         return;
       }
 
@@ -1418,6 +1625,7 @@
         if (row >= 0 && row < 9 && col >= 0 && col < 9) {
           this.selectedRow = row;
           this.selectedCol = col;
+          this.hasInteracted = true;
         }
         return;
       }
@@ -1425,6 +1633,8 @@
       // Keyboard/toolbar tap
       const hit = this.keyboardRenderer.hitTest(x, y);
       if (!hit) return;
+
+      this.hasInteracted = true;
 
       if (hit.type === 'number') {
         this.handleNumberInput(hit.value);
@@ -1437,14 +1647,33 @@
       if (this.selectedRow < 0 || this.selectedCol < 0) return;
       if (this.board.isFixed(this.selectedRow, this.selectedCol)) return;
 
+      // Mark that user has filled a number, cancel input guide forever
+      if (!this.manager.userData.data.hasEverFilled) {
+        this.manager.userData.data.hasEverFilled = true;
+        this.manager.userData.data.hasSeenInputGuide = true;
+        this.manager.userData.save();
+        this.inputGuideTimer = 0;
+        this.inputGuidePhase = 0;
+      }
+
       if (this.noteMode) {
         const action = this.board.toggleNote(this.selectedRow, this.selectedCol, num);
         if (action) this.history.push(action);
       } else {
-        this.board.getCell(this.selectedRow, this.selectedCol);
+        const correctValue = this.board.getCorrectValue(this.selectedRow, this.selectedCol);
         const result = this.board.setCell(this.selectedRow, this.selectedCol, num);
         if (result) {
           this.history.push({ type: 'set', ...result });
+          if (num === correctValue) {
+            this.consecutiveErrors = 0;
+          } else {
+            this.manager.soundService.playError();
+            this.consecutiveErrors = (this.consecutiveErrors || 0) + 1;
+            if (this.consecutiveErrors >= 3) {
+              this.consecutiveErrors = 0;
+              this.startShareGuide();
+            }
+          }
         }
       }
 
@@ -1517,24 +1746,32 @@
     }
 
     doHint() {
-      if (this.selectedRow < 0 || this.selectedCol < 0) {
-        // No cell selected, try highlight solvable
-        const result = this.hintSystem.highlightSolvable();
-        if (result.error === 'limit_reached') {
-          this.showToast('本局高亮次数已用完');
-        } else if (result.cells.length === 0) {
-          this.showToast('当前没有可直接确定的格子');
-        } else {
-          this.highlightCells = result.cells;
-          this.highlightTimer = Date.now() + GAME.HIGHLIGHT_DURATION;
-        }
+      if (this.selectedRow < 0 || this.selectedCol < 0 ||
+          this.board.isFixed(this.selectedRow, this.selectedCol) ||
+          this.board.getCell(this.selectedRow, this.selectedCol) !== 0) {
+        this.startFingerGuide();
         return;
       }
 
       const result = this.hintSystem.revealCell(this.selectedRow, this.selectedCol);
       if (!result) return;
       if (result.error === 'no_hints') {
-        this.showToast('提示次数不足');
+        this.manager.adService.showRewarded().then(() => {
+          this.manager.userData.claimAdReward();
+          this.showToast('获得1次提示');
+          const retry = this.hintSystem.revealCell(this.selectedRow, this.selectedCol);
+          if (retry && !retry.error) {
+            const prev = this.board.getCell(retry.row, retry.col);
+            this.board.setCell(retry.row, retry.col, retry.value);
+            this.history.push({ type: 'set', row: retry.row, col: retry.col, value: retry.value, prev });
+            this.conflicts = this.validator.getConflicts(this.board.cells);
+            this.manager.userData.save();
+            this.saveProgress();
+            this.checkComplete();
+          }
+        }).catch(() => {
+          this.showToast('暂无可用广告，请稍后再试');
+        });
         return;
       }
 
@@ -1557,8 +1794,8 @@
       const elapsed = this.timer.getSeconds();
       const stars = StarRating.calculate(elapsed, this.levelData.baseTime, this.hintSystem.hintsUsed);
 
-      // Clear save
-      this.manager.storage.save('save_current', null);
+      // Clear save for this level
+      this.manager.storage.save(`save_level_${this.levelId}`, null);
 
       // Update user data
       const userData = this.manager.userData.data;
@@ -1582,17 +1819,424 @@
 
       this.manager.userData.save();
 
-      this.manager.switchTo('result', {
-        levelId: this.levelId,
+      // Play celebration sound
+      this.manager.soundService.playCorrect();
+
+      // Show celebration overlay and auto-advance
+      this.celebration = {
+        startTime: Date.now(),
         stars,
         elapsed,
-        hintsUsed: this.hintSystem.hintsUsed
-      });
+        nextLevel: this.levelId < GAME.TOTAL_LEVELS ? this.levelId + 1 : 0
+      };
     }
 
     showToast(text) {
       this.toast = text;
       this.toastTimer = Date.now() + GAME.TOAST_DURATION;
+    }
+
+    renderCelebration(ctx) {
+      const { screenWidth, screenHeight, px } = adapter;
+      const elapsed = Date.now() - this.celebration.startTime;
+      const progress = Math.min(1, elapsed / 1000);
+
+      // Overlay fade in
+      ctx.fillStyle = `rgba(0,0,0,${0.5 * progress})`;
+      ctx.fillRect(0, 0, screenWidth, screenHeight);
+
+      // Confetti particles
+      const numParticles = 30;
+      const confettiColors = ['#FF6B6B', '#4ECDC4', '#45B7D1', '#FFA07A', '#98D8C8', '#FFEB3B', '#E040FB'];
+      for (let i = 0; i < numParticles; i++) {
+        const seed = i * 137.508;
+        const px0 = (Math.sin(seed) * 0.5 + 0.5) * screenWidth;
+        const speed = 0.5 + (i % 5) * 0.3;
+        const py = -px(20) + (elapsed / 1000) * screenHeight * speed * 0.4;
+        const rotation = elapsed / 200 + seed;
+        const size = px(8 + (i % 4) * 3);
+
+        if (py > screenHeight) continue;
+
+        ctx.save();
+        ctx.translate(px0, py);
+        ctx.rotate(rotation);
+        ctx.fillStyle = confettiColors[i % confettiColors.length];
+        ctx.fillRect(-size / 2, -size / 4, size, size / 2);
+        ctx.restore();
+      }
+
+      // Scale bounce animation
+      const scale = progress < 0.5 ? 0.5 + progress : 1.0;
+      const centerY = screenHeight * 0.4;
+
+      // Title
+      ctx.font = `bold ${px(56) * scale}px Arial`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillText('恭喜通关！', screenWidth / 2, centerY - px(40));
+
+      // Stars
+      const starSize = px(45);
+      for (let i = 0; i < 3; i++) {
+        ctx.font = `${starSize}px Arial`;
+        ctx.fillStyle = i < this.celebration.stars ? COLORS.starActive : COLORS.starInactive;
+        ctx.fillText('★', screenWidth / 2 - starSize * 1.3 + i * starSize * 1.3, centerY + px(30));
+      }
+
+      // Time
+      const min = Math.floor(this.celebration.elapsed / 60);
+      const sec = this.celebration.elapsed % 60;
+      ctx.font = `${px(28)}px Arial`;
+      ctx.fillStyle = 'rgba(255,255,255,0.8)';
+      ctx.fillText(`用时 ${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}`, screenWidth / 2, centerY + px(80));
+
+      // Next level hint
+      if (elapsed > 1500) {
+        ctx.font = `${px(24)}px Arial`;
+        ctx.fillStyle = 'rgba(255,255,255,0.6)';
+        ctx.fillText('即将进入下一关...', screenWidth / 2, centerY + px(130));
+      }
+    }
+
+    startFingerGuide() {
+      // Find an empty cell that can be determined (only one candidate)
+      let guideRow = -1, guideCol = -1;
+      if (this.board) {
+        for (let r = 0; r < 9; r++) {
+          for (let c = 0; c < 9; c++) {
+            if (this.board.isFixed(r, c) || this.board.getCell(r, c) !== 0) continue;
+            const used = new Set();
+            for (let i = 0; i < 9; i++) {
+              const rv = this.board.getCell(r, i); if (rv) used.add(rv);
+              const cv = this.board.getCell(i, c); if (cv) used.add(cv);
+            }
+            const boxR = Math.floor(r / 3) * 3, boxC = Math.floor(c / 3) * 3;
+            for (let br = boxR; br < boxR + 3; br++) {
+              for (let bc = boxC; bc < boxC + 3; bc++) {
+                const bv = this.board.getCell(br, bc); if (bv) used.add(bv);
+              }
+            }
+            let candidates = 0;
+            for (let n = 1; n <= 9; n++) { if (!used.has(n)) candidates++; }
+            if (candidates === 1) {
+              guideRow = r; guideCol = c;
+              break;
+            }
+          }
+          if (guideRow >= 0) break;
+        }
+        // Fallback: first empty cell
+        if (guideRow < 0) {
+          for (let r = 0; r < 9; r++) {
+            for (let c = 0; c < 9; c++) {
+              if (!this.board.isFixed(r, c) && this.board.getCell(r, c) === 0) {
+                guideRow = r; guideCol = c;
+                r = 9; break;
+              }
+            }
+          }
+        }
+      }
+      this.fingerGuide = {
+        startTime: Date.now(),
+        duration: 99999,
+        target: 'cell_then_hint',
+        guideRow,
+        guideCol,
+        phase: 'cell'
+      };
+    }
+
+    startShareGuide() {
+      this.fingerGuide = {
+        startTime: Date.now(),
+        duration: 4000,
+        target: 'share_btn'
+      };
+    }
+
+    startInputGuidePhase1() {
+      // Phase 1: point to an empty cell that can be determined
+      let guideRow = -1, guideCol = -1, guideNum = 0;
+      if (this.board) {
+        for (let r = 0; r < 9; r++) {
+          for (let c = 0; c < 9; c++) {
+            if (this.board.isFixed(r, c) || this.board.getCell(r, c) !== 0) continue;
+            const used = new Set();
+            for (let i = 0; i < 9; i++) {
+              const rv = this.board.getCell(r, i); if (rv) used.add(rv);
+              const cv = this.board.getCell(i, c); if (cv) used.add(cv);
+            }
+            const boxR = Math.floor(r / 3) * 3, boxC = Math.floor(c / 3) * 3;
+            for (let br = boxR; br < boxR + 3; br++) {
+              for (let bc = boxC; bc < boxC + 3; bc++) {
+                const bv = this.board.getCell(br, bc); if (bv) used.add(bv);
+              }
+            }
+            const candidates = [];
+            for (let n = 1; n <= 9; n++) { if (!used.has(n)) candidates.push(n); }
+            if (candidates.length === 1) {
+              guideRow = r; guideCol = c; guideNum = candidates[0];
+              break;
+            }
+          }
+          if (guideRow >= 0) break;
+        }
+        if (guideRow < 0) {
+          for (let r = 0; r < 9; r++) {
+            for (let c = 0; c < 9; c++) {
+              if (!this.board.isFixed(r, c) && this.board.getCell(r, c) === 0) {
+                guideRow = r; guideCol = c;
+                guideNum = this.board.getCorrectValue(r, c);
+                r = 9; break;
+              }
+            }
+          }
+        }
+      }
+      this.guideTargetRow = guideRow;
+      this.guideTargetCol = guideCol;
+      this.guideTargetNum = guideNum;
+      this.fingerGuide = {
+        startTime: Date.now(),
+        duration: 99999,
+        target: 'cell_only',
+        guideRow,
+        guideCol,
+        guideNum
+      };
+    }
+
+    renderFingerGuide(ctx) {
+      if (!this.fingerGuide) return;
+      const elapsed = Date.now() - this.fingerGuide.startTime;
+      if (elapsed > this.fingerGuide.duration) {
+        this.fingerGuide = null;
+        return;
+      }
+
+      const { boardX, boardY, cellSize, px, screenWidth, screenHeight } = adapter;
+      const animDuration = 4000;
+      const progress = Math.min(1, elapsed / animDuration);
+
+      // Find target cell
+      let targetRow, targetCol;
+      if (this.fingerGuide.guideRow >= 0) {
+        targetRow = this.fingerGuide.guideRow;
+        targetCol = this.fingerGuide.guideCol;
+      } else {
+        targetRow = 4; targetCol = 4;
+        if (this.board) {
+          for (let r = 0; r < 9; r++) {
+            for (let c = 0; c < 9; c++) {
+              if (!this.board.isFixed(r, c) && this.board.getCell(r, c) === 0) {
+                targetRow = r; targetCol = c;
+                r = 9; break;
+              }
+            }
+          }
+        }
+      }
+
+      const cellCenterX = boardX + targetCol * cellSize + cellSize / 2;
+      const cellCenterY = boardY + targetRow * cellSize + cellSize / 2;
+
+      // cell_only mode: finger stays on cell, looping pulse
+      if (this.fingerGuide.target === 'cell_only') {
+        ctx.fillStyle = 'rgba(0,0,0,0.4)';
+        ctx.fillRect(0, 0, screenWidth, screenHeight);
+
+        ctx.strokeStyle = '#FFEB3B';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(boardX + targetCol * cellSize, boardY + targetRow * cellSize, cellSize, cellSize);
+
+        const pulse = Math.sin(elapsed / 500 * Math.PI) * px(5);
+        ctx.font = `${px(90)}px Arial`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillText('👆', cellCenterX, cellCenterY + px(35) + pulse);
+
+        ctx.font = `bold ${px(40)}px Arial`;
+        ctx.fillStyle = '#FFFFFF';
+        ctx.textAlign = 'center';
+        ctx.fillText('点击这个空格子', screenWidth / 2, px(200));
+        return;
+      }
+
+      // cell_then_hint mode: two phases
+      if (this.fingerGuide.target === 'cell_then_hint') {
+        const toolbarLayout = this.keyboardRenderer.getToolbarLayout();
+        const hintTool = toolbarLayout[4];
+        const hintX = hintTool.x + hintTool.size / 2;
+        const hintY = hintTool.y + hintTool.size / 2;
+
+        ctx.fillStyle = 'rgba(0,0,0,0.4)';
+        ctx.fillRect(0, 0, screenWidth, screenHeight);
+
+        if (this.fingerGuide.phase === 'cell') {
+          // Phase: point to empty cell, wait for tap
+          ctx.strokeStyle = '#FFEB3B';
+          ctx.lineWidth = 3;
+          ctx.strokeRect(boardX + targetCol * cellSize, boardY + targetRow * cellSize, cellSize, cellSize);
+
+          const pulse = Math.sin(elapsed / 500 * Math.PI) * px(5);
+          ctx.font = `${px(90)}px Arial`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillText('👆', cellCenterX, cellCenterY + px(35) + pulse);
+
+          ctx.font = `bold ${px(40)}px Arial`;
+          ctx.fillStyle = '#FFFFFF';
+          ctx.textAlign = 'center';
+          ctx.fillText('先点击一个空格子', screenWidth / 2, px(200));
+        } else {
+          // Phase: move to hint button
+          const phaseElapsed = Date.now() - this.fingerGuide.phaseStart;
+          const t = Math.min(1, phaseElapsed / 2000);
+          const easeT = t * t * (3 - 2 * t);
+
+          const cpX = (cellCenterX + hintX) / 2 + px(20);
+          const cpY = (cellCenterY + hintY) / 2;
+          const omt = 1 - easeT;
+          const fingerX = omt * omt * cellCenterX + 2 * omt * easeT * cpX + easeT * easeT * hintX;
+          const fingerY = omt * omt * cellCenterY + 2 * omt * easeT * cpY + easeT * easeT * hintY;
+
+          ctx.strokeStyle = '#FFEB3B';
+          ctx.lineWidth = 3;
+          roundRect(ctx, hintTool.x, hintTool.y, hintTool.size, hintTool.size, px(8));
+          ctx.stroke();
+
+          ctx.font = `${px(90)}px Arial`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillText('👆', fingerX, fingerY + px(35));
+
+          ctx.font = `bold ${px(40)}px Arial`;
+          ctx.fillStyle = '#FFFFFF';
+          ctx.textAlign = 'center';
+          ctx.fillText('再点击提示按钮', screenWidth / 2, px(200));
+        }
+        return;
+      }
+
+      // share_btn mode: finger points to share/求助 button
+      if (this.fingerGuide.target === 'share_btn') {
+        const shareBtnW = px(120);
+        const shareBtnX = screenWidth - shareBtnW - px(16);
+        const shareBtnY = px(250);
+        const shareCenterX = shareBtnX + shareBtnW / 2;
+        const shareCenterY = shareBtnY + px(28);
+
+        ctx.fillStyle = 'rgba(0,0,0,0.4)';
+        ctx.fillRect(0, 0, screenWidth, screenHeight);
+
+        ctx.strokeStyle = '#FFEB3B';
+        ctx.lineWidth = 3;
+        roundRect(ctx, shareBtnX, shareBtnY, shareBtnW, px(56), px(28));
+        ctx.stroke();
+
+        const pulse = Math.sin(elapsed / 500 * Math.PI) * px(5);
+        ctx.font = `${px(90)}px Arial`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillText('👆', shareCenterX, shareCenterY + px(60) + pulse);
+
+        ctx.font = `bold ${px(40)}px Arial`;
+        ctx.fillStyle = '#FFFFFF';
+        ctx.textAlign = 'center';
+        ctx.fillText('试试让朋友帮你', screenWidth / 2, px(200));
+        return;
+      }
+
+      // Determine end target
+      let endX, endY, endText;
+      if (this.fingerGuide.target === 'hint') {
+        const toolbarLayout = this.keyboardRenderer.getToolbarLayout();
+        const hintTool = toolbarLayout[4];
+        endX = hintTool.x + hintTool.size / 2;
+        endY = hintTool.y + hintTool.size / 2;
+        endText = '再点击提示按钮';
+      } else {
+        const kbLayout = this.keyboardRenderer.getLayout();
+        const keyIndex = (this.fingerGuide.guideNum || 1) - 1;
+        const targetKey = kbLayout.keys[keyIndex];
+        endX = targetKey.x + targetKey.w / 2;
+        endY = targetKey.y + targetKey.h / 2;
+        endText = '再点击数字填入';
+      }
+
+      // Natural curve control point
+      const cpX = (cellCenterX + endX) / 2 + px(20);
+      const cpY = (cellCenterY + endY) / 2;
+
+      let fingerX, fingerY;
+      let text;
+
+      if (progress < 0.35) {
+        const pulse = Math.sin(progress / 0.35 * Math.PI * 2) * px(5);
+        fingerX = cellCenterX;
+        fingerY = cellCenterY + pulse;
+        text = '先点击一个空格子';
+      } else if (progress < 0.75) {
+        const t = (progress - 0.35) / 0.4;
+        const easeT = t * t * (3 - 2 * t);
+        const omt = 1 - easeT;
+        fingerX = omt * omt * cellCenterX + 2 * omt * easeT * cpX + easeT * easeT * endX;
+        fingerY = omt * omt * cellCenterY + 2 * omt * easeT * cpY + easeT * easeT * endY;
+        text = endText;
+      } else {
+        fingerX = endX;
+        fingerY = endY;
+        text = endText;
+      }
+
+      // Overlay
+      ctx.fillStyle = 'rgba(0,0,0,0.4)';
+      ctx.fillRect(0, 0, screenWidth, screenHeight);
+
+      // Highlight cell
+      if (progress < 0.75) {
+        ctx.strokeStyle = '#FFEB3B';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(boardX + targetCol * cellSize, boardY + targetRow * cellSize, cellSize, cellSize);
+      }
+
+      // Highlight end target
+      if (progress >= 0.35) {
+        ctx.strokeStyle = '#FFEB3B';
+        ctx.lineWidth = 3;
+        if (this.fingerGuide.target === 'hint') {
+          const toolbarLayout = this.keyboardRenderer.getToolbarLayout();
+          const hintTool = toolbarLayout[4];
+          roundRect(ctx, hintTool.x, hintTool.y, hintTool.size, hintTool.size, px(8));
+          ctx.stroke();
+        } else {
+          const kbLayout = this.keyboardRenderer.getLayout();
+          const keyIndex = (this.fingerGuide.guideNum || 1) - 1;
+          const targetKey = kbLayout.keys[keyIndex];
+          roundRect(ctx, targetKey.x, targetKey.y, targetKey.w, targetKey.h, px(8));
+          ctx.stroke();
+        }
+      }
+
+      // Finger
+      ctx.font = `${px(90)}px Arial`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillText('👆', fingerX, fingerY + px(35));
+
+      // Text
+      ctx.font = `bold ${px(40)}px Arial`;
+      ctx.fillStyle = '#FFFFFF';
+      ctx.textAlign = 'center';
+      ctx.fillText(text, screenWidth / 2, px(200));
     }
 
     onPause() {
@@ -1893,6 +2537,7 @@
     skippedLevels: [],
     skipUsedToday: false,
     completedLevels: {},
+    adUnlockedLevels: [],
     dailyRewards: {
       date: '',
       loginClaimed: false,
@@ -1900,6 +2545,8 @@
       shareCount: 0
     },
     tutorialDone: false,
+    hasSeenInputGuide: false,
+    hasEverFilled: false,
     lastSyncTime: 0
   };
 
@@ -1929,13 +2576,13 @@
           shareCount: 0
         };
         this.data.skipUsedToday = false;
+        this.data.hintBalance = GAME.DAILY_LOGIN_HINTS;
       }
     }
 
     claimDailyLogin() {
       if (!this.data.dailyRewards.loginClaimed) {
         this.data.dailyRewards.loginClaimed = true;
-        this.data.hintBalance = Math.min(GAME.MAX_HINT_BALANCE, this.data.hintBalance + GAME.DAILY_LOGIN_HINTS);
         this.save();
         return true;
       }
@@ -2007,6 +2654,7 @@
 
     async pull() {
       try {
+        if (!tt.cloud || !tt.cloud.callFunction) return null;
         const res = await tt.cloud.callFunction({ name: 'getUserData', data: {} });
         return res.result && res.result.data ? res.result.data : null;
       } catch (e) {
@@ -2016,6 +2664,7 @@
 
     async push(data) {
       try {
+        if (!tt.cloud || !tt.cloud.callFunction) return;
         await tt.cloud.callFunction({
           name: 'syncUserData',
           data: { userData: { ...data, updatedAt: Date.now() } }
@@ -2065,59 +2714,31 @@
     }
   }
 
+  // TODO: 拿到真实广告权限后，将此 mock 替换为真实 AdService
   class AdService {
     constructor() {
-      this.rewardedAd = null;
-      this.bannerAd = null;
-      this.interstitialAd = null;
       this.completedLevels = 0;
     }
 
-    init() {
-      try {
-        this.rewardedAd = tt.createRewardedVideoAd({
-          adUnitId: AD_UNITS.rewarded
-        });
-        this.rewardedAd.load();
-      } catch (e) {
-        console.warn('Rewarded ad init failed:', e);
-      }
-
-      try {
-        this.bannerAd = tt.createBannerAd({
-          adUnitId: AD_UNITS.banner,
-          style: { left: 0, top: 0, width: 320 }
-        });
-      } catch (e) {
-        console.warn('Banner ad init failed:', e);
-      }
-
-      try {
-        this.interstitialAd = tt.createInterstitialAd({
-          adUnitId: AD_UNITS.interstitial
-        });
-      } catch (e) {
-        console.warn('Interstitial ad init failed:', e);
-      }
-    }
+    init() {}
 
     showRewarded() {
       return new Promise((resolve, reject) => {
-        if (!this.rewardedAd) { reject(new Error('Ad not ready')); return; }
-
-        const onClose = (res) => {
-          this.rewardedAd.offClose(onClose);
-          if (res && res.isEnded) {
-            resolve(true);
-          } else {
-            reject(new Error('Ad not finished'));
+        tt.showModal({
+          title: '观看广告',
+          content: '观看一段视频广告以获取奖励（当前为测试模式）',
+          confirmText: '已观看',
+          cancelText: '取消',
+          success(res) {
+            if (res.confirm) {
+              resolve(true);
+            } else {
+              reject(new Error('用户取消'));
+            }
+          },
+          fail() {
+            reject(new Error('弹窗失败'));
           }
-          this.rewardedAd.load();
-        };
-
-        this.rewardedAd.onClose(onClose);
-        this.rewardedAd.show().catch(() => {
-          this.rewardedAd.load().then(() => this.rewardedAd.show()).catch(reject);
         });
       });
     }
@@ -2125,26 +2746,83 @@
     showInterstitial() {
       this.completedLevels++;
       if (this.completedLevels % GAME.INTERSTITIAL_INTERVAL !== 0) return;
-      if (!this.interstitialAd) return;
-      this.interstitialAd.show().catch(() => {});
+      tt.showModal({
+        title: '广告',
+        content: '插屏广告位（测试模式）',
+        showCancel: false
+      });
     }
 
-    showBanner() {
-      if (this.bannerAd) this.bannerAd.show();
+    showBanner() {}
+    hideBanner() {}
+    destroy() {}
+  }
+
+  class SoundService {
+    constructor() {
+      this.correctSound = null;
+      this.errorSound = null;
+      this.celebrateSound = null;
+      this.init();
     }
 
-    hideBanner() {
-      if (this.bannerAd) this.bannerAd.hide();
+    init() {
+      try {
+        this.correctSound = tt.createInnerAudioContext();
+        this.correctSound.src = 'assets/correct.wav';
+        this.errorSound = tt.createInnerAudioContext();
+        this.errorSound.src = 'assets/error.wav';
+        this.celebrateSound = tt.createInnerAudioContext();
+        this.celebrateSound.src = 'assets/celebrate.wav';
+      } catch (e) {
+        console.warn('Sound init failed:', e);
+      }
     }
 
-    destroy() {
-      if (this.rewardedAd) this.rewardedAd.destroy();
-      if (this.bannerAd) this.bannerAd.destroy();
-      if (this.interstitialAd) this.interstitialAd.destroy();
+    playCorrect() {
+      try {
+        if (this.celebrateSound) {
+          this.celebrateSound.stop();
+          this.celebrateSound.play();
+        }
+      } catch (e) {}
+    }
+
+    playError() {
+      try {
+        if (this.errorSound) {
+          this.errorSound.stop();
+          this.errorSound.play();
+        }
+        tt.vibrateShort({ type: 'light' });
+      } catch (e) {}
     }
   }
 
+  function needsAdForLevel(levelId, userData) {
+    if (levelId <= 5) return false;
+    if (userData.completedLevels[String(levelId)]) return false;
+    if (userData.adUnlockedLevels && userData.adUnlockedLevels.includes(levelId)) return false;
+
+    const completedIds = Object.keys(userData.completedLevels).map(Number);
+    const highestCompleted = completedIds.length > 0 ? Math.max(...completedIds) : 0;
+
+    // 通过第n关后，第n+1关自动解锁
+    if (levelId <= highestCompleted + 1) return false;
+
+    // 更远的关卡每次需要看广告
+    return 'always';
+  }
+
   class ShareService {
+    getUserId() {
+      try {
+        return tt.getStorageSync('user_id') || 'anonymous';
+      } catch (e) {
+        return 'anonymous';
+      }
+    }
+
     share(levelId, stars, elapsed) {
       const min = Math.floor(elapsed / 60);
       const sec = elapsed % 60;
@@ -2152,7 +2830,7 @@
 
       try {
         tt.shareAppMessage({
-          title: `我${stars}星通过了第${levelId}关！用时${timeStr}，来挑战数独吧`,
+          title: `我${stars}星通过了第${levelId}关！用时${timeStr}，来挑战九宫秘境吧`,
           query: `inviter=${this.getUserId()}&level=${levelId}`,
           imageUrl: ''
         });
@@ -2161,18 +2839,26 @@
       }
     }
 
-    getUserId() {
+    shareProgress(levelId, board) {
+      const boardStr = board.cells.join('');
       try {
-        const info = tt.getStorageSync('user_id');
-        return info || 'anonymous';
+        tt.shareAppMessage({
+          title: `第${levelId}关我卡住了，帮我接着做吧！`,
+          query: `type=progress&level=${levelId}&board=${boardStr}`,
+          imageUrl: ''
+        });
       } catch (e) {
-        return 'anonymous';
+        console.warn('Share progress failed:', e);
       }
     }
 
-    parseInviteQuery(query) {
-      if (query && query.inviter) {
-        return { inviterId: query.inviter, level: query.level };
+    parseQuery(query) {
+      if (!query) return null;
+      if (query.type === 'progress') {
+        return { type: 'progress', levelId: Number(query.level), board: query.board };
+      }
+      if (query.inviter) {
+        return { type: 'invite', inviterId: query.inviter, level: query.level };
       }
       return null;
     }
@@ -2194,7 +2880,7 @@
   	{
   		id: 1,
   		difficulty: "beginner",
-  		puzzle: "420000000630400000100570046300060001086900500001058400000090654503841927049020038",
+  		puzzle: "425136700637489210198572346354067891286914573971358462812793654563841927049625138",
   		solution: "425136789637489215198572346354267891286914573971358462812793654563841927749625138",
   		baseTime: 300
   	},
@@ -2563,10 +3249,16 @@
   const cloudSync = new CloudSync(storage);
   const adService = new AdService();
   const shareService = new ShareService();
+  const soundService = new SoundService();
   adService.init();
 
   // Setup canvas
-  const screenCanvas = canvas;
+  let screenCanvas;
+  if (typeof canvas !== 'undefined') {
+    screenCanvas = canvas;
+  } else {
+    screenCanvas = tt.createCanvas();
+  }
   const ctx = screenCanvas.getContext('2d');
   screenCanvas.width = adapter.screenWidth * adapter.dpr;
   screenCanvas.height = adapter.screenHeight * adapter.dpr;
@@ -2579,6 +3271,7 @@
   sceneManager.userData = userData;
   sceneManager.adService = adService;
   sceneManager.shareService = shareService;
+  sceneManager.soundService = soundService;
   sceneManager.puzzles = {
     beginner: beginnerPuzzles,
     easy: easyPuzzles
@@ -2593,22 +3286,29 @@
 
   // Check launch options
   const launchOptions = tt.getLaunchOptionsSync();
-  const inviteInfo = shareService.parseInviteQuery(launchOptions.query);
+  const launchInfo = shareService.parseQuery(launchOptions.query);
 
-  if (inviteInfo) {
-    shareService.claimShareReward(inviteInfo.inviterId).then((res) => {
+  if (launchInfo && launchInfo.type === 'progress') {
+    // Unlock the shared level for the helper
+    const levelId = launchInfo.levelId;
+    if (levelId > userData.data.unlockedLevel) {
+      userData.data.unlockedLevel = levelId;
+    }
+    if (!userData.data.adUnlockedLevels) userData.data.adUnlockedLevels = [];
+    if (!userData.data.adUnlockedLevels.includes(levelId)) {
+      userData.data.adUnlockedLevels.push(levelId);
+    }
+    userData.save();
+    sceneManager.switchTo('game', { levelId, sharedBoard: launchInfo.board, fromScene: 'home' });
+  } else if (launchInfo && launchInfo.type === 'invite') {
+    shareService.claimShareReward(launchInfo.inviterId).then((res) => {
       if (res && res.success) {
         userData.claimShareReward();
       }
     });
-  }
-
-  // Determine start scene
-  if (!userData.data.tutorialDone) {
-    sceneManager.switchTo('tutorial', {
-      onComplete: () => sceneManager.switchTo('game', { levelId: 1 })
-    });
+    sceneManager.switchTo('home');
   } else {
+    // Start at home screen directly
     sceneManager.switchTo('home');
   }
 
