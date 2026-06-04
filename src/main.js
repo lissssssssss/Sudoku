@@ -59,11 +59,14 @@ const launchOptions = tt.getLaunchOptionsSync();
 const inviteInfo = shareService.parseInviteQuery(launchOptions.query);
 
 if (inviteInfo) {
+  sceneManager.isFromInvite = true;
   shareService.claimShareReward(inviteInfo.inviterId).then((res) => {
     if (res && res.success) {
       userData.claimShareReward();
     }
   });
+} else {
+  sceneManager.isFromInvite = false;
 }
 
 // Determine start scene

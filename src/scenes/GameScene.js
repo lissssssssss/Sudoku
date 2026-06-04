@@ -42,6 +42,7 @@ export default class GameScene {
     this.toastTimer = 0;
     this.highlightCells = null;
     this.highlightTimer = 0;
+    this.errorCount = 0;
   }
 
   onEnter(params) {
@@ -55,6 +56,7 @@ export default class GameScene {
     this.conflicts = new Set();
     this.toast = null;
     this.highlightCells = null;
+    this.errorCount = 0;
   }
 
   onExit() {
@@ -85,6 +87,7 @@ export default class GameScene {
       if (save.hintsUsed) this.hintSystem.hintsUsed = save.hintsUsed;
       if (save.highlightsUsed) this.hintSystem.highlightsUsed = save.highlightsUsed;
       if (save.errChecksUsed) this.hintSystem.errChecksUsed = save.errChecksUsed;
+      if (save.errorCount) this.errorCount = save.errorCount;
     }
 
     this.boardRenderer = new BoardRenderer(this.manager.ctx);
@@ -100,6 +103,7 @@ export default class GameScene {
       ...this.history.serialize(),
       elapsed: this.timer.getSeconds(),
       ...this.hintSystem.serialize(),
+      errorCount: this.errorCount,
       timestamp: Date.now()
     };
     this.manager.storage.save('save_current', data);
@@ -227,6 +231,8 @@ export default class GameScene {
       const result = this.board.setCell(this.selectedRow, this.selectedCol, num);
       if (result) {
         this.history.push({ type: 'set', ...result });
+        const correct = this.levelData.solution.charAt(this.selectedRow * 9 + this.selectedCol);
+        if (String(num) !== correct) this.errorCount++;
       }
     }
 
@@ -338,6 +344,7 @@ export default class GameScene {
 
     const elapsed = this.timer.getSeconds();
     const stars = StarRating.calculate(elapsed, this.levelData.baseTime, this.hintSystem.hintsUsed);
+    const score = StarRating.score(elapsed, this.levelData.baseTime, this.errorCount, this.hintSystem.hintsUsed);
 
     // Clear save
     this.manager.storage.save('save_current', null);
@@ -368,7 +375,9 @@ export default class GameScene {
       levelId: this.levelId,
       stars,
       elapsed,
-      hintsUsed: this.hintSystem.hintsUsed
+      hintsUsed: this.hintSystem.hintsUsed,
+      errorCount: this.errorCount,
+      score
     });
   }
 

@@ -1,15 +1,20 @@
 export default class ShareService {
-  share(levelId, stars, elapsed) {
+  share(levelId, stars, elapsed, score, isFromInvite) {
     const min = Math.floor(elapsed / 60);
     const sec = elapsed % 60;
     const timeStr = `${min}分${sec}秒`;
 
+    let title, query;
+    if (isFromInvite) {
+      title = `我帮你完成了第${levelId}关！${stars}星，${score}分，用时${timeStr}`;
+      query = `inviter=${this.getUserId()}&level=${levelId}&score=${score}&stars=${stars}&elapsed=${elapsed}&result=1`;
+    } else {
+      title = `我${stars}星通过了第${levelId}关！用时${timeStr}，来挑战数独吧`;
+      query = `inviter=${this.getUserId()}&level=${levelId}`;
+    }
+
     try {
-      tt.shareAppMessage({
-        title: `我${stars}星通过了第${levelId}关！用时${timeStr}，来挑战数独吧`,
-        query: `inviter=${this.getUserId()}&level=${levelId}`,
-        imageUrl: ''
-      });
+      tt.shareAppMessage({ title, query, imageUrl: '' });
     } catch (e) {
       console.warn('Share failed:', e);
     }

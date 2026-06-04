@@ -9,6 +9,9 @@ export default class ResultScene {
     this.stars = 0;
     this.elapsed = 0;
     this.hintsUsed = 0;
+    this.errorCount = 0;
+    this.score = 0;
+    this.isFromInvite = false;
     this.buttons = [];
   }
 
@@ -17,6 +20,9 @@ export default class ResultScene {
     this.stars = params.stars;
     this.elapsed = params.elapsed;
     this.hintsUsed = params.hintsUsed;
+    this.errorCount = params.errorCount || 0;
+    this.score = params.score || 0;
+    this.isFromInvite = this.manager.isFromInvite || false;
     this.buildButtons();
   }
 
@@ -66,9 +72,14 @@ export default class ResultScene {
     const sec = this.elapsed % 60;
     ctx.font = `${FONT.body}px Arial`;
     ctx.fillStyle = COLORS.toolbarIcon;
-    ctx.fillText(`用时 ${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}`, screenWidth / 2, screenHeight * 0.44);
-    ctx.fillText(`使用提示 ${this.hintsUsed} 次`, screenWidth / 2, screenHeight * 0.52);
-    ctx.fillText(`第 ${this.levelId} 关`, screenWidth / 2, screenHeight * 0.60);
+    ctx.fillText(`第 ${this.levelId} 关`, screenWidth / 2, screenHeight * 0.40);
+    ctx.fillText(`用时 ${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}`, screenWidth / 2, screenHeight * 0.47);
+    ctx.fillText(`错误 ${this.errorCount} 次  |  提示 ${this.hintsUsed} 次`, screenWidth / 2, screenHeight * 0.54);
+
+    // Score
+    ctx.font = `bold ${px(36)}px Arial`;
+    ctx.fillStyle = COLORS.buttonPrimary;
+    ctx.fillText(`综合得分：${this.score}`, screenWidth / 2, screenHeight * 0.63);
 
     // Buttons
     for (const btn of this.buttons) {
@@ -95,7 +106,7 @@ export default class ResultScene {
           const nextLevel = Math.min(this.levelId + 1, GAME.TOTAL_LEVELS);
           this.manager.switchTo('game', { levelId: nextLevel });
         } else if (btn.action === 'share') {
-          this.manager.shareService.share(this.levelId, this.stars, this.elapsed);
+          this.manager.shareService.share(this.levelId, this.stars, this.elapsed, this.score, this.isFromInvite);
         }
         return;
       }
